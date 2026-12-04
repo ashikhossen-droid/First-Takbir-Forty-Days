@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- Update the placeholder origin below to your deployed domain before submitting to search engines. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap.xml">
   <url>
-    <loc>/</loc>
+    <loc>https://first-takbir.example.com/</loc>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>/admin/</loc>
+    <loc>https://first-takbir.example.com/admin/</loc>
     <changefreq>weekly</changefreq>
     <priority>0.6</priority>
   </url>

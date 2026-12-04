@@ -2,9 +2,9 @@
   "use strict";
 
   const API_BASE =
-    window.location.port === "8000"
-      ? ""
-      : `${window.location.protocol}//${window.location.hostname}:8000`;
+    window.location.protocol === "file:"
+      ? "http://localhost:8000"
+      : "";
 
   const state = {
     lang: localStorage.getItem("ft_admin_lang") || "bn",
@@ -39,6 +39,11 @@
       .replace(/"/g, "&quot;");
   }
 
+  function bnToEnDigits(str) {
+    const map = { "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4", "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9" };
+    return String(str || "").replace(/[০-৯]/g, (d) => map[d] || d);
+  }
+
   async function api(path, options = {}) {
     const headers = Object.assign({}, options.headers || {});
     if (state.token) {
@@ -48,12 +53,50 @@
       headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(options.body);
     }
-    const res = await fetch(`${API_BASE}${path}`, Object.assign({}, options, { headers }));
+    let res;
+    try {
+      res = await fetch(`${API_BASE}${path}`, Object.assign({}, options, { headers }));
+    } catch (netErr) {
+      const err = new Error(netErr && netErr.message ? netErr.message : "Network error");
+      err.status = 0;
+      err.isNetworkError = true;
+      throw err;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error((state.lang === "bn" ? data.error_bn || data.error : data.error) || "Request failed");
+      const msg = (state.lang === "bn" ? data.error_bn || data.error : data.error) || "Request failed";
+      const err = new Error(msg);
+      err.status = res.status;
+      err.isNetworkError = false;
+      throw err;
     }
     return data;
+  }
+
+  async function downloadAuthenticatedFile(path, fallbackFilename) {
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error((state.lang === "bn" ? data.error_bn || data.error : data.error) || "Download failed");
+      }
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/i);
+      const fname = (match && match[1]) || fallbackFilename;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
   function applyTheme() {
@@ -68,16 +111,105 @@
   function applyLanguage() {
     localStorage.setItem("ft_admin_lang", state.lang);
     const bn = state.lang === "bn";
+    document.documentElement.lang = state.lang;
+
+    if ($("adm-institute-name")) $("adm-institute-name").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট" : "As-Sunnah Skill Development Institute";
+    if ($("adm-institute-tagline")) $("adm-institute-tagline").textContent = bn ? "নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি" : "Consistent Muhasaba, Continuous Growth";
+
     $("admin-brand-title").textContent = bn ? "First Takbir 40 Days — অ্যাডমিন ও স্কলার প্যানেল" : "First Takbir 40 Days — Admin & Scholar Panel";
     $("admin-brand-sub").textContent = bn
       ? "ব্যাচ ব্যবস্থাপনা, শিক্ষার্থী চেকলিস্ট, পিডিএফ ও কুইজ কন্ট্রোল"
       : "Batch Management, Student Checklists, PDFs & Quizzes";
+    $("admin-live-pill").textContent = bn ? "লাইভ সিঙ্ক (১০ সেঃ)" : "Live Sync (10s)";
     $("student-app-link").textContent = bn ? "শিক্ষার্থী পোর্টাল" : "Student Portal";
     $("admin-logout-btn").textContent = bn ? "লগআউট" : "Logout";
+
+    $("lbl-admin-login").textContent = bn ? "অ্যাডমিন / স্কলার লগইন" : "Admin / Scholar Login";
+    $("lbl-admin-contact").textContent = bn ? "অ্যাডমিন জিমেইল / মোবাইল" : "Admin Gmail / Mobile";
+    $("lbl-admin-pass").textContent = bn ? "পাসওয়ার্ড" : "Password";
+    $("btn-admin-signin").textContent = bn ? "অ্যাডমিন প্যানেলে প্রবেশ করুন" : "Sign In to Admin Panel";
+    if ($("demo-admin-btn")) $("demo-admin-btn").textContent = bn ? "ডেমো অ্যাডমিন লগইন" : "Demo Admin Login";
+
     $("atab-overview").textContent = bn ? "ড্যাশবোর্ড ও ব্যাচসমূহ" : "Dashboard & Batches";
     $("atab-students").textContent = bn ? "শিক্ষার্থী ও চেকলিস্ট" : "Students & Checklists";
     $("atab-resources").textContent = bn ? "পিডিএফ, হাদিস ও কুইজ" : "PDFs, Hadith & Quizzes";
     $("atab-qa").textContent = bn ? "প্রশ্নোত্তর (স্কলার) ও নোটিশ" : "Q&A (Scholar) & Notices";
+
+    $("lbl-batches-list").textContent = bn ? "ব্যাচ অনুযায়ী শিক্ষার্থী সংখ্যা" : "Students per Batch";
+    $("lbl-create-batch").textContent = bn ? "নতুন ব্যাচ তৈরি করুন" : "Create New Batch";
+    $("lbl-batch-name").textContent = bn ? "ব্যাচের নাম" : "Batch Name";
+    $("lbl-batch-desc").textContent = bn ? "বিবরণ" : "Description";
+    $("new-batch-name").placeholder = bn ? "Batch-04 (সাদিক)" : "Batch-04 (Sadiq)";
+    $("new-batch-desc").placeholder = bn ? "আস-সুন্নাহ ৩ মাসের কোর্স" : "As-Sunnah 3-Month Course";
+    $("btn-add-batch").textContent = bn ? "ব্যাচ যোগ করুন" : "Add Batch";
+    $("btn-db-backup").textContent = bn ? "ডেটাবেজ ব্যাকআপ ডাউনলোড" : "Download DB Backup";
+    $("btn-db-optimize").textContent = bn ? "ডেটাবেজ অপ্টিমাইজ" : "Optimize Database";
+    $("lbl-attention").textContent = bn ? "উস্তাদের নজরদারি: যাদের খোঁজ নেওয়া দরকার" : "Mentor Attention: Students Needing Follow-Up";
+    $("lbl-recent-reasons").textContent = bn ? "শিক্ষার্থীদের সাম্প্রতিক কারণ ও নোট (রিয়েল-টাইম)" : "Recent Student Reasons & Notes (Real-Time)";
+
+    $("lbl-filter-batch").textContent = bn ? "ব্যাচ ফিল্টার" : "Filter Batch";
+    $("lbl-search-student").textContent = bn ? "নাম, রোল বা নম্বর দিয়ে খুঁজুন" : "Search by Name, Roll or Contact";
+    $("search-student").placeholder = bn ? "নাম / রোল..." : "Name / Roll...";
+    $("export-batch-csv-btn").textContent = bn ? "CSV/Excel ডাউনলোড" : "Download CSV";
+    $("print-admin-btn").textContent = bn ? "প্রিন্ট" : "Print";
+    $("lbl-student-list").textContent = bn ? "শিক্ষার্থীদের তালিকা ও সারসংক্ষেপ" : "Students Directory & Summary";
+
+    const thRow = $("students-table-head");
+    if (thRow) {
+      const headers = bn
+        ? ["নাম", "রোল", "ব্যাচ", "যোগাযোগ", "তাকবীরে উলা (/২০০)", "সক্রিয় দিন", "দৈনিক আমল", "কুইজ", "ভূমিকা", "বিস্তারিত"]
+        : ["Name", "Roll", "Batch", "Contact", "First Takbir (/200)", "Days Logged", "Daily Deeds", "Quizzes", "Role", "Details"];
+      thRow.innerHTML = headers.map((h) => `<th>${h}</th>`).join("");
+    }
+
+    $("close-inspector-btn").textContent = bn ? "✕ বন্ধ করুন" : "✕ Close";
+    $("lbl-send-fb").textContent = bn ? "শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান" : "Send Personal Feedback to Student";
+    $("fb-message").placeholder = bn ? "মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." : "MashaAllah! Keep striving for First Takbir...";
+    $("btn-send-fb").textContent = bn ? "পাঠান" : "Send";
+    $("lbl-inspector-prayers-h").textContent = bn ? "৪০ দিনের First Takbir ও কারণসমূহ (শুধু অ্যাডমিন এডিট করতে পারবেন)" : "40-Day First Takbir & Reasons (Admin Override Only)";
+    $("lbl-adm-override-h").textContent = bn ? "সালাত সংশোধন / আপডেট করুন (Admin Override)" : "Update / Override Prayer Entry (Admin Only)";
+    $("lbl-adm-p-day").textContent = bn ? "দিন (১–৪০)" : "Day (1–40)";
+    $("lbl-adm-p-waqt").textContent = bn ? "ওয়াক্ত" : "Waqt";
+    $("lbl-adm-p-status").textContent = bn ? "অবস্থা" : "Status";
+    $("lbl-adm-p-time").textContent = bn ? "সময়" : "Time";
+    $("lbl-adm-p-desc").textContent = bn ? "সংশোধন নোট / কারণ" : "Override Note / Reason";
+    $("adm-p-desc").placeholder = bn ? "অ্যাডমিন কর্তৃক সংশোধিত..." : "Corrected by admin...";
+    $("lbl-adm-p-dua").textContent = bn ? "সালাতের পরের দোয়া" : "Post-Salah Dua";
+    $("lbl-adm-p-kalima").textContent = bn ? "তাসবিহ / কালেমা" : "Tasbih / Kalima";
+    $("btn-adm-save-prayer").textContent = bn ? "সালাত সংরক্ষণ / সংশোধন করুন" : "Save / Override Prayer";
+    $("lbl-inspector-cl-h").textContent = bn ? "৪ মাসের দৈনিক আমল ও কারণসমূহ" : "4-Month Daily Deeds & Reasons";
+    $("lbl-inspector-extras-h").textContent = bn ? "দৈনিক রোজা, কুরআন ও জার্নাল" : "Daily Fasting, Qur'an & Journal";
+    $("lbl-inspector-feedback-h").textContent = bn ? "প্রেরিত ফিডব্যাক / পরামর্শ" : "Sent Feedback";
+    $("lbl-inspector-quizzes-h").textContent = bn ? "কুইজ ফলাফল" : "Quiz Scores";
+
+    $("lbl-pub-resource").textContent = bn ? "ক্লাস পিডিএফ ও হাদিস আপলোড করুন" : "Upload Class PDF & Hadith";
+    $("lbl-res-title-bn").textContent = bn ? "শিরোনাম (বাংলা)" : "Title (Bengali)";
+    $("lbl-res-title-en").textContent = bn ? "শিরোনাম (ইংরেজি)" : "Title (English)";
+    $("lbl-res-type").textContent = bn ? "ধরন" : "Type";
+    $("lbl-res-batch").textContent = bn ? "টার্গেট ব্যাচ" : "Target Batch";
+    $("lbl-res-file").textContent = bn ? "PDF ফাইল (ঐচ্ছিক)" : "PDF File (Optional)";
+    $("lbl-res-content").textContent = bn ? "হাদিস বা ক্লাস নোটের বিস্তারিত" : "Hadith or Class Note Details";
+    $("btn-pub-res").textContent = bn ? "প্রকাশ করুন (সব শিক্ষার্থী পাবে)" : "Publish Resource";
+
+    $("lbl-add-quiz").textContent = bn ? "পিডিএফ-ভিত্তিক কুইজ যোগ করুন (৩০/৫০/১০০ প্রশ্ন)" : "Attach PDF Quiz (30/50/100 Questions)";
+    $("lbl-quiz-resource").textContent = bn ? "কোন পিডিএফ/হাদিসের ওপর কুইজ?" : "Target Resource / PDF";
+    $("lbl-quiz-title").textContent = bn ? "কুইজের শিরোনাম" : "Quiz Title";
+    $("quiz-title-bn").placeholder = bn ? "পিডিএফ মূল্যায়ন কুইজ" : "PDF Assessment Quiz";
+    $("lbl-quiz-bulk").textContent = bn
+      ? "প্রশ্ন তালিকা (প্রতি লাইনে একটি: প্রশ্ন | অপশন১ | অপশন২ | অপশন৩ | অপশন৪ | সঠিক নম্বর ১-৪ | ব্যাখ্যা)"
+      : "Questions (One per line: Question | Opt1 | Opt2 | Opt3 | Opt4 | Correct 1-4 | Explanation)";
+    $("btn-gen-30").textContent = bn ? "৩০টি ডেমো ফরম্যাট বসাও" : "Insert 30 Demo Questions";
+    $("btn-save-quiz").textContent = bn ? "কুইজ সংরক্ষণ করুন" : "Save Quiz";
+    $("lbl-published-res").textContent = bn ? "প্রকাশিত পিডিএফ/হাদিস ও কুইজ ফলাফল" : "Published Resources & Quiz Attempts";
+
+    $("lbl-publish-notice").textContent = bn ? "ব্যাচ নোটিশ প্রকাশ করুন" : "Publish Batch Notice";
+    $("lbl-notice-batch").textContent = bn ? "টার্গেট ব্যাচ" : "Target Batch";
+    $("lbl-notice-template").textContent = bn ? "দ্রুত নোটিশ টেম্পলেট" : "Quick Notice Template";
+    $("lbl-notice-title").textContent = bn ? "নোটিশের শিরোনাম" : "Notice Title";
+    $("lbl-notice-body").textContent = bn ? "বিস্তারিত" : "Details";
+    $("btn-send-notice").textContent = bn ? "নোটিশ পাঠান" : "Send Notice";
+    $("lbl-qa-panel").textContent = bn ? "উস্তাদ ও স্কলার প্রশ্নোত্তর প্যানেল" : "Ustad & Scholar Q&A Panel";
+
     applyTheme();
     if (state.token) renderAll();
   }
@@ -127,14 +259,23 @@
       });
     });
 
-    // Populate batch dropdowns
+    // Populate batch dropdowns while preserving current selections
     const optsAll = `<option value="all">${bn ? "সব ব্যাচ" : "All Batches"}</option>` +
       state.batches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)} (${b.student_count})</option>`).join("");
-    const curFilter = $("filter-batch").value || "all";
-    $("filter-batch").innerHTML = optsAll;
-    $("filter-batch").value = curFilter;
-    $("res-batch").innerHTML = optsAll;
-    $("notice-batch").innerHTML = optsAll;
+    [
+      { el: $("filter-batch"), def: "all" },
+      { el: $("res-batch"), def: "all" },
+      { el: $("notice-batch"), def: "all" },
+    ].forEach(({ el, def }) => {
+      if (!el) return;
+      const prev = el.value || def;
+      el.innerHTML = optsAll;
+      if ([...el.options].some((o) => o.value === prev)) {
+        el.value = prev;
+      } else {
+        el.value = def;
+      }
+    });
 
     // Teacher Mentor Lists
     $("attention-list").innerHTML = state.needsAttention.length
@@ -143,8 +284,8 @@
             (st) => `
           <div class="card card-sm" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <div>
-              <strong>${escapeHtml(st.name)} (Roll: ${escapeHtml(st.roll)})</strong>
-              <div class="brand-subtitle">${escapeHtml(st.batch_name)} • Takbir: ${st.takbir_count}</div>
+              <strong>${escapeHtml(st.name)} (${bn ? "রোল" : "Roll"}: ${escapeHtml(st.roll)})</strong>
+              <div class="brand-subtitle">${escapeHtml(st.batch_name)} • ${bn ? "তাকবীর" : "Takbir"}: ${st.takbir_count}</div>
             </div>
             <button type="button" class="btn btn-sm btn-primary jump-inspect-btn" data-sid="${st.id}">${bn ? "খোঁজ নিন / দেখুন" : "Inspect"}</button>
           </div>`
@@ -158,8 +299,8 @@
             (r) => `
           <div class="card card-sm stack-sm">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-              <strong>${escapeHtml(r.student_name)} (Roll: ${escapeHtml(r.student_roll)})</strong>
-              <span class="pill gold">Day ${r.day_number} • ${escapeHtml(r.waqt)}</span>
+              <strong>${escapeHtml(r.student_name)} (${bn ? "রোল" : "Roll"}: ${escapeHtml(r.student_roll)})</strong>
+              <span class="pill gold">${bn ? "দিন" : "Day"} ${r.day_number} • ${escapeHtml(r.waqt)}</span>
             </div>
             <p style="margin:0; color:var(--text-secondary);">${escapeHtml(r.description)}</p>
             <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -194,7 +335,7 @@
         <td>${st.checklist_done}</td>
         <td>${st.quizzes_taken}</td>
         <td>
-          <select class="select role-select" data-uid="${st.id}" style="min-height:34px; padding:4px 8px; width:auto;">
+          <select class="select role-select" data-uid="${st.id}" data-prev-role="${escapeHtml(st.role)}" style="min-height:34px; padding:4px 8px; width:auto;">
             <option value="student" ${st.role === "student" ? "selected" : ""}>Student</option>
             <option value="scholar" ${st.role === "scholar" ? "selected" : ""}>Scholar</option>
             <option value="admin" ${st.role === "admin" ? "selected" : ""}>Admin</option>
@@ -207,14 +348,18 @@
 
     $("students-tbody").querySelectorAll(".role-select").forEach((sel) => {
       sel.addEventListener("change", async () => {
+        const prevRole = sel.dataset.prevRole || "student";
+        const nextRole = sel.value;
         try {
           await api(`/api/admin/users/${sel.dataset.uid}/role`, {
             method: "POST",
-            body: { role: sel.value },
+            body: { role: nextRole },
           });
-          showToast("রোল আপডেট হয়েছে");
+          sel.dataset.prevRole = nextRole;
+          showToast(bn ? "রোল আপডেট হয়েছে" : "Role updated");
           await loadAdminData();
         } catch (err) {
+          sel.value = prevRole;
           showToast(err.message);
         }
       });
@@ -240,17 +385,18 @@
   function renderStudentInspector() {
     const data = state.selectedStudentDetail;
     if (!data) return;
-    const { student, stats, prayers, checklist, quiz_attempts } = data;
-    $("inspector-title").textContent = `${student.name} — ${student.batch_name} (Roll: ${student.roll})`;
+    const bn = state.lang === "bn";
+    const { student, stats, prayers, checklist, extras = [], feedback = [], quiz_attempts = [] } = data;
+    $("inspector-title").textContent = `${student.name} — ${student.batch_name} (${bn ? "রোল" : "Roll"}: ${student.roll})`;
     $("inspector-meta").innerHTML = `
-      <span class="pill success">Takbir-e-Ula: ${stats.total_takbir}/200</span>
-      <span class="pill gold">Streak: ${stats.streak} Days</span>
-      <span class="pill">Contact: ${escapeHtml(student.contact)}</span>
-      <span class="pill">Quizzes Taken: ${quiz_attempts.length}</span>
+      <span class="pill success">${bn ? "তাকবীরে উলা" : "Takbir-e-Ula"}: ${stats.total_takbir}/200</span>
+      <span class="pill gold">${bn ? "স্ট্রিক" : "Streak"}: ${stats.streak} ${bn ? "দিন" : "Days"}</span>
+      <span class="pill">${bn ? "যোগাযোগ" : "Contact"}: ${escapeHtml(student.contact)}</span>
+      <span class="pill">${bn ? "কুইজ" : "Quizzes"}: ${quiz_attempts.length}</span>
     `;
 
     $("inspector-prayers").innerHTML = prayers.length
-      ? `<table><thead><tr><th>Day</th><th>Waqt</th><th>Status</th><th>Time</th><th>Reason / নোট</th><th>Submitted At (সময়)</th><th>Edit</th></tr></thead>
+      ? `<table><thead><tr><th>${bn ? "দিন" : "Day"}</th><th>${bn ? "ওয়াক্ত" : "Waqt"}</th><th>${bn ? "অবস্থা" : "Status"}</th><th>${bn ? "সময়" : "Time"}</th><th>${bn ? "কারণ / নোট" : "Reason / Note"}</th><th>${bn ? "জমার সময়" : "Submitted At"}</th><th>${bn ? "সংশোধন" : "Edit"}</th></tr></thead>
          <tbody>${prayers
            .map(
              (p) => `<tr>
@@ -260,97 +406,194 @@
                <td>${escapeHtml(p.prayed_time || "—")}</td>
                <td>${escapeHtml(p.description || "—")}</td>
                <td><small>${escapeHtml(p.updated_at || "—")}</small></td>
-               <td><button type="button" class="btn btn-sm fill-prayer-edit-btn" data-day="${p.day_number}" data-waqt="${escapeHtml(p.waqt)}" data-status="${escapeHtml(p.prayed_status)}" data-time="${escapeHtml(p.prayed_time || "")}" data-desc="${escapeHtml(p.description || "")}">Edit</button></td>
+               <td><button type="button" class="btn btn-sm fill-prayer-edit-btn" data-day="${p.day_number}" data-waqt="${escapeHtml(p.waqt)}" data-status="${escapeHtml(p.prayed_status)}" data-time="${escapeHtml(p.prayed_time || "")}" data-desc="${escapeHtml(p.description || "")}" data-dua="${p.dua_after ? "1" : "0"}" data-kalima="${p.kalima_tasbih ? "1" : "0"}">${bn ? "এডিট" : "Edit"}</button></td>
              </tr>`
            )
            .join("")}</tbody></table>`
-      : `<p class="brand-subtitle">এখনো কোনো সালাত রেকর্ড করা হয়নি।</p>`;
+      : `<p class="brand-subtitle">${bn ? "এখনো কোনো সালাত রেকর্ড করা হয়নি।" : "No prayer entries recorded yet."}</p>`;
 
     $("inspector-prayers").querySelectorAll(".fill-prayer-edit-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         $("adm-p-day").value = btn.dataset.day;
         $("adm-p-waqt").value = btn.dataset.waqt;
-        $("adm-p-status").value = btn.dataset.status;
+        $("adm-p-status").value = btn.dataset.status === "alone_ontime" ? "alone" : btn.dataset.status;
         $("adm-p-time").value = btn.dataset.time;
         $("adm-p-desc").value = btn.dataset.desc;
+        $("adm-p-dua").checked = btn.dataset.dua === "1";
+        $("adm-p-kalima").checked = btn.dataset.kalima === "1";
       });
     });
 
     const mFilter = $("inspector-month-filter").value;
     const filteredCl = mFilter === "all" ? checklist : checklist.filter((c) => String(c.month_number) === mFilter);
     $("inspector-checklist").innerHTML = filteredCl.length
-      ? `<table><thead><tr><th>M/D</th><th>আমল / Deed</th><th>Status</th><th>Count</th><th>Reason / নোট</th><th>Submitted At</th></tr></thead>
+      ? `<table><thead><tr><th>M/D</th><th>${bn ? "আমল" : "Deed"}</th><th>${bn ? "অবস্থা" : "Status"}</th><th>${bn ? "সংখ্যা" : "Count"}</th><th>${bn ? "কারণ / নোট" : "Reason / Note"}</th><th>${bn ? "সময়" : "Submitted At"}</th></tr></thead>
          <tbody>${filteredCl
            .map(
              (c) => `<tr>
                <td>M${c.month_number}-D${c.day_of_month}</td>
-               <td>${escapeHtml(state.lang === "bn" ? c.title_bn : c.title_en)}</td>
-               <td>${c.completed ? "✓ Done" : "Pending"}</td>
+               <td>${escapeHtml(bn ? c.title_bn : c.title_en)}</td>
+               <td>${c.completed ? (bn ? "✓ সম্পন্ন" : "✓ Done") : (bn ? "বাকি" : "Pending")}</td>
                <td>${c.count_value}</td>
                <td>${escapeHtml(c.description || "—")}</td>
                <td><small>${escapeHtml(c.updated_at || "—")}</small></td>
              </tr>`
            )
            .join("")}</tbody></table>`
-      : `<p class="brand-subtitle">এখনো কোনো দৈনিক আমল রেকর্ড করা হয়নি।</p>`;
+      : `<p class="brand-subtitle">${bn ? "এখনো কোনো দৈনিক আমল রেকর্ড করা হয়নি।" : "No checklist deeds recorded yet."}</p>`;
+
+    // Render Extras, Feedback, and Quiz Attempts inside Student Inspector
+    if ($("inspector-extras")) {
+      $("inspector-extras").innerHTML = extras.length
+        ? `<table><thead><tr><th>${bn ? "তারিখ" : "Date"}</th><th>${bn ? "রোজা" : "Fasting"}</th><th>${bn ? "কুরআন" : "Qur'an"}</th><th>${bn ? "সাদাকাহ/নোট" : "Sadaqah/Note"}</th></tr></thead>
+           <tbody>${extras
+             .map(
+               (ex) => `<tr>
+                 <td>${escapeHtml(ex.log_date)}</td>
+                 <td>${escapeHtml(ex.fasting_type || "none")}</td>
+                 <td>${ex.quran_pages || 0}</td>
+                 <td>${ex.sadaqah_done ? "✓ " : ""}${escapeHtml(ex.sadaqah_note || ex.journal_note || "—")}</td>
+               </tr>`
+             )
+             .join("")}</tbody></table>`
+        : `<p class="brand-subtitle">${bn ? "কোনো অতিরিক্ত আমল নেই।" : "No extras logged yet."}</p>`;
+    }
+
+    if ($("inspector-feedback")) {
+      $("inspector-feedback").innerHTML = feedback.length
+        ? feedback
+            .map(
+              (fb) => `<div class="card card-sm" style="background:var(--bg-subtle);">
+                <div style="display:flex; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                  <strong>${escapeHtml(fb.admin_name)}</strong>
+                  <small class="brand-subtitle">${escapeHtml(fb.created_at)}</small>
+                </div>
+                <p style="margin:4px 0 0;">${escapeHtml(fb.message)}</p>
+              </div>`
+            )
+            .join("")
+        : `<p class="brand-subtitle">${bn ? "কোনো ফিডব্যাক পাঠানো হয়নি।" : "No feedback sent yet."}</p>`;
+    }
+
+    if ($("inspector-quizzes")) {
+      $("inspector-quizzes").innerHTML = quiz_attempts.length
+        ? `<table><thead><tr><th>${bn ? "কুইজ" : "Quiz"}</th><th>${bn ? "স্কোর" : "Score"}</th><th>${bn ? "তারিখ" : "Date"}</th></tr></thead>
+           <tbody>${quiz_attempts
+             .map(
+               (qa) => {
+                 const pct = qa.total_questions ? Math.round((qa.score / qa.total_questions) * 100) : 0;
+                 return `<tr>
+                   <td>${escapeHtml(bn ? qa.title_bn : qa.title_en)}</td>
+                   <td><span class="pill success">${qa.score} / ${qa.total_questions} (${pct}%)</span></td>
+                   <td><small>${escapeHtml(qa.created_at)}</small></td>
+                 </tr>`;
+               }
+             )
+             .join("")}</tbody></table>`
+        : `<p class="brand-subtitle">${bn ? "এখনো কোনো কুইজ দেয়নি।" : "No quiz attempts yet."}</p>`;
+    }
   }
 
   function renderResourcesAndQuizzes() {
-    $("quiz-resource-sel").innerHTML = state.resources
-      .map((r) => `<option value="${r.id}">${escapeHtml(r.title_bn)} (${r.resource_type})</option>`)
+    const bn = state.lang === "bn";
+    const quizSel = $("quiz-resource-sel");
+    const prevQuizRes = quizSel.value;
+    quizSel.innerHTML = state.resources
+      .map((r) => `<option value="${r.id}">${escapeHtml(bn ? r.title_bn : r.title_en)} (${escapeHtml(r.resource_type)})</option>`)
       .join("");
+    if (prevQuizRes && [...quizSel.options].some((o) => o.value === prevQuizRes)) {
+      quizSel.value = prevQuizRes;
+    }
 
     $("admin-resources-list").innerHTML = state.resources
       .map(
         (r) => `
       <div class="card card-sm stack-sm">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <strong>${escapeHtml(r.title_bn)}</strong>
+          <strong>${escapeHtml(bn ? r.title_bn : r.title_en)}</strong>
           <span class="pill gold">${r.question_count || 0} Qs</span>
         </div>
-        <div class="brand-subtitle">${escapeHtml(r.batch_name || "All Batches")} • ${escapeHtml(r.created_at)}</div>
-        ${r.file_name ? `<a class="btn btn-sm" href="${API_BASE}/api/resources/${r.id}/download?token=${encodeURIComponent(state.token)}" target="_blank">PDF খুলুন</a>` : ""}
+        <div class="brand-subtitle">${escapeHtml(r.batch_name || (bn ? "সব ব্যাচ" : "All Batches"))} • ${escapeHtml(r.created_at)}</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${r.file_name ? `<button type="button" class="btn btn-sm adm-dl-pdf-btn" data-res-id="${r.id}" data-fname="${escapeHtml(r.file_name)}">${bn ? "PDF খুলুন" : "Open PDF"}</button>` : ""}
+          <button type="button" class="btn btn-sm adm-del-res-btn" data-res-id="${r.id}">${bn ? "মুছুন" : "Delete"}</button>
+        </div>
       </div>`
       )
       .join("");
 
+    $("admin-resources-list").querySelectorAll(".adm-dl-pdf-btn").forEach((btn) => {
+      btn.addEventListener("click", () => downloadAuthenticatedFile(`/api/resources/${btn.dataset.resId}/download`, btn.dataset.fname));
+    });
+
+    $("admin-resources-list").querySelectorAll(".adm-del-res-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/resources/${btn.dataset.resId}`, { method: "DELETE" });
+          showToast(bn ? "রিসোর্স মুছে ফেলা হয়েছে" : "Resource deleted");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
     $("admin-quiz-attempts").innerHTML = state.quizAttempts.length
-      ? `<table><thead><tr><th>Student</th><th>Batch</th><th>Quiz</th><th>Score</th><th>Date</th></tr></thead>
+      ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "কুইজ" : "Quiz"}</th><th>${bn ? "স্কোর" : "Score"}</th><th>${bn ? "তারিখ" : "Date"}</th></tr></thead>
          <tbody>${state.quizAttempts
            .map(
              (a) => `<tr>
                <td>${escapeHtml(a.student_name)} (${escapeHtml(a.student_roll)})</td>
                <td>${escapeHtml(a.batch_name)}</td>
-               <td>${escapeHtml(a.title_bn)}</td>
+               <td>${escapeHtml(bn ? a.title_bn : a.title_en)}</td>
                <td><span class="pill success">${a.score} / ${a.total_questions}</span></td>
                <td>${escapeHtml(a.created_at)}</td>
              </tr>`
            )
            .join("")}</tbody></table>`
-      : `<p class="brand-subtitle">এখনো কেউ কুইজ দেয়নি।</p>`;
+      : `<p class="brand-subtitle">${bn ? "এখনো কেউ কুইজ দেয়নি।" : "No quiz attempts yet."}</p>`;
   }
 
-  function renderQA() {
+  function isEditingQA() {
+    const qaList = $("admin-qa-list");
+    if (!qaList) return false;
+    if (document.activeElement && qaList.contains(document.activeElement)) {
+      return true;
+    }
+    const inputs = qaList.querySelectorAll(".qa-ans-input");
+    for (const inp of inputs) {
+      if (inp.value !== (inp.dataset.initial || "")) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function renderQA(force = false) {
+    if (!force && isEditingQA()) {
+      return;
+    }
+    const bn = state.lang === "bn";
     $("admin-qa-list").innerHTML = state.qa
       .map(
         (q) => `
       <article class="card card-sm stack-sm">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <strong>${escapeHtml(q.title)}</strong>
-          ${q.scholar_verified ? `<span class="pill success">✓ Scholar Verified</span>` : `<span class="pill warn">Needs Review</span>`}
+          ${q.scholar_verified ? `<span class="pill success">✓ ${bn ? "স্কলার যাচাইকৃত" : "Scholar Verified"}</span>` : `<span class="pill warn">${bn ? "উত্তরের অপেক্ষায়" : "Needs Review"}</span>`}
         </div>
         <p style="margin:0;">${escapeHtml(q.question_text)}</p>
-        <small class="brand-subtitle">${escapeHtml(q.student_name)} (Roll: ${escapeHtml(q.student_roll)}) • ${escapeHtml(q.batch_name)}</small>
+        <small class="brand-subtitle">${escapeHtml(q.student_name)} (${bn ? "রোল" : "Roll"}: ${escapeHtml(q.student_roll)}) • ${escapeHtml(q.batch_name)}</small>
         <form class="qa-answer-form stack-sm" data-qid="${q.id}">
-          <textarea class="textarea qa-ans-input" required placeholder="উত্তর লিখুন...">${escapeHtml(q.answer_text || "")}</textarea>
+          <textarea class="textarea qa-ans-input" data-initial="${escapeHtml(q.answer_text || "")}" required placeholder="${bn ? "উত্তর লিখুন..." : "Write answer..."}">${escapeHtml(q.answer_text || "")}</textarea>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
             <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
               <input type="checkbox" class="qa-scholar-chk" ${q.scholar_verified ? "checked" : ""} />
-              <span>Scholar Verified (স্কলার যাচাইকৃত)</span>
+              <span>${bn ? "Scholar Verified (স্কলার যাচাইকৃত)" : "Scholar Verified"}</span>
             </label>
             <div style="display:flex; gap:8px;">
-              <button type="button" class="btn btn-sm qa-delete-btn" data-qid="${q.id}">মুছুন</button>
-              <button type="submit" class="btn btn-sm btn-primary">উত্তর সেভ করুন</button>
+              <button type="button" class="btn btn-sm qa-delete-btn" data-qid="${q.id}">${bn ? "মুছুন" : "Delete"}</button>
+              <button type="submit" class="btn btn-sm btn-primary">${bn ? "উত্তর সেভ করুন" : "Save Answer"}</button>
             </div>
           </div>
         </form>
@@ -361,9 +604,9 @@
     $("admin-qa-list").querySelectorAll(".qa-delete-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
-          await api(`/api/admin/qa/${btn.dataset.qid}/delete`, { method: "POST", body: {} });
-          showToast("প্রশ্ন মুছে ফেলা হয়েছে");
-          await loadAdminData();
+          await api(`/api/admin/qa/${btn.dataset.qid}`, { method: "DELETE" });
+          showToast(bn ? "প্রশ্ন মুছে ফেলা হয়েছে" : "Question deleted");
+          await loadAdminData(true);
         } catch (err) {
           showToast(err.message);
         }
@@ -382,8 +625,8 @@
               scholar_verified: form.querySelector(".qa-scholar-chk").checked,
             },
           });
-          showToast("উত্তর সংরক্ষিত হয়েছে");
-          await loadAdminData();
+          showToast(bn ? "উত্তর সংরক্ষিত হয়েছে" : "Answer saved");
+          await loadAdminData(true);
         } catch (err) {
           showToast(err.message);
         }
@@ -391,11 +634,11 @@
     });
   }
 
-  function renderAll() {
+  function renderAll(forceQA = false) {
     renderOverview();
     renderStudentsTable();
     renderResourcesAndQuizzes();
-    renderQA();
+    renderQA(forceQA);
   }
 
   async function loadStudents() {
@@ -406,10 +649,12 @@
     renderStudentsTable();
   }
 
-  async function loadAdminData() {
+  async function loadAdminData(forceQA = false) {
+    const bid = $("filter-batch")?.value || "all";
+    const search = ($("search-student")?.value || "").trim();
     const [ov, st, res, qa, att] = await Promise.all([
       api("/api/admin/overview"),
-      api("/api/admin/students"),
+      api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
       api("/api/resources"),
       api("/api/qa"),
       api("/api/admin/quiz-attempts"),
@@ -427,17 +672,23 @@
     $("admin-app-view").classList.remove("hidden");
     $("admin-logout-btn").classList.remove("hidden");
     $("admin-live-pill").classList.remove("hidden");
-    renderAll();
+    renderAll(forceQA);
   }
 
   function switchTab(tabName) {
     ["overview", "students", "resources", "qa"].forEach((name) => {
       $(`apanel-${name}`).classList.toggle("hidden", name !== tabName);
-      document.querySelectorAll(`[data-atab="${name}"]`).forEach((b) => b.classList.toggle("active", name === tabName));
+      document.querySelectorAll(`[data-atab="${name}"]`).forEach((b) => {
+        const active = name === tabName;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", active ? "true" : "false");
+      });
     });
   }
 
   function bindEvents() {
+    const bn = () => state.lang === "bn";
+
     $("lang-toggle").addEventListener("click", () => {
       state.lang = state.lang === "bn" ? "en" : "bn";
       applyLanguage();
@@ -462,23 +713,35 @@
           },
         });
         if (!["admin", "scholar"].includes(res.user.role)) {
-          throw new Error("শুধুমাত্র অ্যাডমিন বা স্কলার প্রবেশ করতে পারবেন।");
+          throw new Error(bn() ? "শুধুমাত্র অ্যাডমিন বা স্কলার প্রবেশ করতে পারবেন।" : "Admin or Scholar role required.");
         }
         state.token = res.token;
         localStorage.setItem("ft_admin_token", state.token);
-        await loadAdminData();
+        await loadAdminData(true);
       } catch (err) {
         $("admin-login-err").textContent = err.message;
         $("admin-login-err").classList.remove("hidden");
       }
     });
 
-    $("admin-logout-btn").addEventListener("click", () => {
+    if ($("demo-admin-btn")) {
+      $("demo-admin-btn").addEventListener("click", () => {
+        $("admin-contact").value = "admin@firsttakbir.org";
+        $("admin-password").value = "admin123";
+        $("admin-login-form").dispatchEvent(new Event("submit"));
+      });
+    }
+
+    $("admin-logout-btn").addEventListener("click", async () => {
+      try {
+        await api("/api/auth/logout", { method: "POST" });
+      } catch (e) {}
       state.token = "";
       localStorage.removeItem("ft_admin_token");
       $("admin-login-view").classList.remove("hidden");
       $("admin-app-view").classList.add("hidden");
       $("admin-logout-btn").classList.add("hidden");
+      $("admin-live-pill").classList.add("hidden");
     });
 
     $("create-batch-form").addEventListener("submit", async (e) => {
@@ -493,7 +756,7 @@
         });
         $("new-batch-name").value = "";
         $("new-batch-desc").value = "";
-        showToast("নতুন ব্যাচ তৈরি হয়েছে");
+        showToast(bn() ? "নতুন ব্যাচ তৈরি হয়েছে" : "Batch created");
         await loadAdminData();
       } catch (err) {
         showToast(err.message);
@@ -501,13 +764,13 @@
     });
 
     $("btn-db-backup").addEventListener("click", () => {
-      window.open(`${API_BASE}/api/admin/backup?token=${encodeURIComponent(state.token)}`, "_blank");
+      downloadAuthenticatedFile("/api/admin/backup", "first_takbir_backup.db");
     });
 
     $("btn-db-optimize").addEventListener("click", async () => {
       try {
         await api("/api/admin/optimize", { method: "POST", body: {} });
-        showToast("ডেটাবেজ অপ্টিমাইজ সম্পন্ন হয়েছে");
+        showToast(bn() ? "ডেটাবেজ অপ্টিমাইজ সম্পন্ন হয়েছে" : "Database optimized");
       } catch (err) {
         showToast(err.message);
       }
@@ -517,25 +780,45 @@
     $("search-student").addEventListener("input", loadStudents);
     $("export-batch-csv-btn").addEventListener("click", () => {
       const bid = $("filter-batch").value || "all";
-      window.open(`${API_BASE}/api/admin/export/csv?batch_id=${encodeURIComponent(bid)}&token=${encodeURIComponent(state.token)}`, "_blank");
+      downloadAuthenticatedFile(`/api/admin/export/csv?batch_id=${encodeURIComponent(bid)}`, "first-takbir-report.csv");
     });
     $("print-admin-btn").addEventListener("click", () => window.print());
     $("close-inspector-btn").addEventListener("click", () => $("student-inspector").classList.add("hidden"));
     $("inspector-month-filter").addEventListener("change", renderStudentInspector);
 
+    const syncAdminPrayerFields = () => {
+      if (!state.selectedStudentDetail) return;
+      const day = Number($("adm-p-day").value);
+      const waqt = $("adm-p-waqt").value;
+      const match = (state.selectedStudentDetail.prayers || []).find(
+        (p) => Number(p.day_number) === day && p.waqt === waqt
+      );
+      if (match) {
+        $("adm-p-status").value = match.prayed_status === "alone_ontime" ? "alone" : match.prayed_status;
+        $("adm-p-time").value = match.prayed_time || "";
+        $("adm-p-desc").value = match.description || "";
+        $("adm-p-dua").checked = !!match.dua_after;
+        $("adm-p-kalima").checked = !!match.kalima_tasbih;
+      }
+    };
+    $("adm-p-day").addEventListener("change", syncAdminPrayerFields);
+    $("adm-p-waqt").addEventListener("change", syncAdminPrayerFields);
+
     $("send-feedback-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.selectedStudentDetail) return;
+      const sid = state.selectedStudentDetail.student.id;
       try {
         await api("/api/admin/feedback", {
           method: "POST",
           body: {
-            student_id: state.selectedStudentDetail.student.id,
+            student_id: sid,
             message: $("fb-message").value.trim(),
           },
         });
         $("fb-message").value = "";
-        showToast("ফিডব্যাক পাঠানো হয়েছে");
+        showToast(bn() ? "ফিডব্যাক পাঠানো হয়েছে" : "Feedback sent");
+        await inspectStudent(sid);
       } catch (err) {
         showToast(err.message);
       }
@@ -555,10 +838,12 @@
             prayed_status: status,
             got_first_takbir: status === "jamaah_takbir" ? 1 : 0,
             prayed_time: $("adm-p-time").value,
+            dua_after: $("adm-p-dua").checked ? 1 : 0,
+            kalima_tasbih: $("adm-p-kalima").checked ? 1 : 0,
             description: $("adm-p-desc").value.trim(),
           },
         });
-        showToast("সালাত সংশোধিত ও সংরক্ষিত হয়েছে");
+        showToast(bn() ? "সালাত সংশোধিত ও সংরক্ষিত হয়েছে" : "Prayer updated");
         await inspectStudent(sid);
         await loadStudents();
       } catch (err) {
@@ -580,7 +865,7 @@
       try {
         await api("/api/admin/resources", { method: "POST", body: fd });
         $("resource-form").reset();
-        showToast("পিডিএফ/হাদিস প্রকাশিত হয়েছে");
+        showToast(bn() ? "পিডিএফ/হাদিস প্রকাশিত হয়েছে" : "Resource published");
         await loadAdminData();
       } catch (err) {
         showToast(err.message);
@@ -601,24 +886,39 @@
         .split("\n")
         .map((l) => l.trim())
         .filter(Boolean);
-      const questions = rawLines
-        .map((line) => {
-          const parts = line.split("|").map((p) => p.trim());
-          if (parts.length < 6) return null;
-          const correctIdx = Math.max(0, Math.min(3, Number(parts[5]) - 1));
-          return {
-            question_bn: parts[0],
-            question_en: parts[0],
-            options: [parts[1], parts[2], parts[3], parts[4]],
-            correct_index: correctIdx,
-            explanation_bn: parts[6] || "",
-            explanation_en: parts[6] || "",
-          };
-        })
-        .filter(Boolean);
-      if (!questions.length) {
-        showToast("সঠিক ফরম্যাটে অন্তত ১টি প্রশ্ন লিখুন");
+      if (!rawLines.length) {
+        showToast(bn() ? "সঠিক ফরম্যাটে অন্তত ১টি প্রশ্ন লিখুন" : "Enter at least 1 valid question");
         return;
+      }
+      const questions = [];
+      for (let i = 0; i < rawLines.length; i++) {
+        const parts = rawLines[i].split("|").map((p) => p.trim());
+        if (parts.length < 6 || !parts[0] || !parts[1] || !parts[2] || !parts[3] || !parts[4]) {
+          showToast(
+            bn()
+              ? `লাইন #${i + 1}: ফরম্যাট ভুল! "প্রশ্ন | অপশন১ | অপশন২ | অপশন৩ | অপশন৪ | ১-৪" দিন।`
+              : `Line #${i + 1}: Invalid format! Use "Question | Opt1 | Opt2 | Opt3 | Opt4 | 1-4".`
+          );
+          return;
+        }
+        const idxStr = bnToEnDigits(parts[5]);
+        if (!/^[1-4]$/.test(idxStr)) {
+          showToast(
+            bn()
+              ? `লাইন #${i + 1}: সঠিক উত্তর নম্বর ১ থেকে ৪-এর মধ্যে হতে হবে ("${parts[5]}" অবৈধ)।`
+              : `Line #${i + 1}: Correct option number must be 1-4 (got "${parts[5]}").`
+          );
+          return;
+        }
+        const correctIdx = parseInt(idxStr, 10) - 1;
+        questions.push({
+          question_bn: parts[0],
+          question_en: parts[0],
+          options: [parts[1], parts[2], parts[3], parts[4]],
+          correct_index: correctIdx,
+          explanation_bn: parts[6] || "",
+          explanation_en: parts[6] || "",
+        });
       }
       try {
         const res = await api("/api/admin/quizzes", {
@@ -631,7 +931,7 @@
           },
         });
         $("quiz-bulk-text").value = "";
-        showToast(`${res.added_questions}টি প্রশ্ন যুক্ত হয়েছে`);
+        showToast(bn() ? `${res.added_questions}টি প্রশ্ন যুক্ত হয়েছে` : `Added ${res.added_questions} questions`);
         await loadAdminData();
       } catch (err) {
         showToast(err.message);
@@ -653,10 +953,10 @@
           body: "লাইব্রেরি সেকশনে নতুন ক্লাস পিডিএফ ও মূল্যায়ন কুইজ যোগ করা হয়েছে। পড়ে কুইজে অংশ নিয়ে নিজেকে যাচাই করুন।",
         },
       };
-      const t = templates[$("notice-template").value];
-      if (t) {
-        $("notice-title").value = t.title;
-        $("notice-body").value = t.body;
+      const tmpl = templates[$("notice-template").value];
+      if (tmpl) {
+        $("notice-title").value = tmpl.title;
+        $("notice-body").value = tmpl.body;
       }
     });
 
@@ -672,7 +972,7 @@
           },
         });
         $("notice-form").reset();
-        showToast("নোটিশ পাঠানো হয়েছে");
+        showToast(bn() ? "নোটিশ পাঠানো হয়েছে" : "Notice sent");
       } catch (err) {
         showToast(err.message);
       }
@@ -684,15 +984,28 @@
     applyLanguage();
     if (state.token) {
       try {
-        await loadAdminData();
+        await loadAdminData(true);
       } catch (e) {
-        localStorage.removeItem("ft_admin_token");
-        state.token = "";
+        if (e && e.status === 401) {
+          localStorage.removeItem("ft_admin_token");
+          state.token = "";
+        } else {
+          showToast(state.lang === "bn" ? "সার্ভারের সাথে সংযোগ পাওয়া যায়নি (অফলাইন)" : "Server unreachable (offline)");
+        }
       }
     }
     setInterval(() => {
       if (state.token && document.visibilityState === "visible") {
-        loadAdminData().catch(() => {});
+        loadAdminData().catch((err) => {
+          if (err && err.status === 401) {
+            state.token = "";
+            localStorage.removeItem("ft_admin_token");
+            $("admin-login-view").classList.remove("hidden");
+            $("admin-app-view").classList.add("hidden");
+            $("admin-logout-btn").classList.add("hidden");
+            $("admin-live-pill").classList.add("hidden");
+          }
+        });
       }
     }, 10000);
   }

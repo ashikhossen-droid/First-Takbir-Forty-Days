@@ -1,12 +1,11 @@
+import base64
 import json
 import os
+import tempfile
 import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
-
-from db import DB_PATH, init_db
-from server import AppHandler
 
 
 def req(base_url, path, method="GET", body=None, token=None):
@@ -22,42 +21,82 @@ def req(base_url, path, method="GET", body=None, token=None):
         raw = resp.read()
         ctype = resp.headers.get("Content-Type", "")
         if "application/json" in ctype:
-            return resp.status, json.loads(raw.decode("utf-8"))
-        return resp.status, raw
+            return resp.status, ctype, json.loads(raw.decode("utf-8"))
+        return resp.status, ctype, raw
+
+
+def expect_http_error(expected_code, base_url, path, method="GET", body=None, token=None):
+    try:
+        req(base_url, path, method=method, body=body, token=token)
+        raise AssertionError(f"Expected HTTP {expected_code} for {method} {path}, but succeeded")
+    except urllib.error.HTTPError as e:
+        assert e.code == expected_code, f"Expected {expected_code} for {method} {path}, got {e.code}"
+        return e
 
 
 def main():
-    if os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-    init_db()
+    with tempfile.TemporaryDirectory() as tmpdir:
+        test_db = os.path.join(tmpdir, "test_first_takbir.db")
+        os.environ["FT_DB_PATH"] = test_db
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), AppHandler)
-    port = server.server_address[1]
-    base_url = f"http://127.0.0.1:{port}"
-    th = threading.Thread(target=server.serve_forever, daemon=True)
-    th.start()
+        # Import after setting FT_DB_PATH so live DB is never touched
+        from db import DB_PATH, init_db
+        from server import AppHandler, calculate_streak
 
-    try:
-        # 1. Static & PWA asset serving checks
-        st, html = req(base_url, "/")
-        assert st == 200 and b"First Takbir 40 Days" in html
-        st, admin_html = req(base_url, "/admin/")
-        assert st == 200 and b"First Takbir 40 Days" in admin_html
-        st, icon_data = req(base_url, "/icons/icon-192.png")
-        assert st == 200 and icon_data.startswith(b"\x89PNG")
-        st, mf_data = req(base_url, "/manifest.json")
-        assert st == 200 and mf_data["name"] == "First Takbir 40 Days" and any(
-            "icon-512.png" in ic["src"] for ic in mf_data["icons"]
+        assert os.path.abspath(DB_PATH) == os.path.abspath(test_db), "Test must use isolated FT_DB_PATH"
+        init_db()
+
+        # Unit check for out-of-order streak calculation
+        streak_rows = (
+            [{"day_number": 1, "got_first_takbir": 1} for _ in range(5)]
+            + [{"day_number": 2, "got_first_takbir": 1} for _ in range(5)]
+            + [{"day_number": 10, "got_first_takbir": 1}]
         )
+        s_val, t_val = calculate_streak(streak_rows)
+        assert s_val == 2 and t_val == 11, f"Expected streak 2, total 11; got {s_val}, {t_val}"
 
-        # 2. Batches list
-        st, batches = req(base_url, "/api/batches")
-        assert st == 200 and len(batches["batches"]) >= 3
-        batch1_id = batches["batches"][0]["id"]
+        server = ThreadingHTTPServer(("127.0.0.1", 0), AppHandler)
+        port = server.server_address[1]
+        base_url = f"http://127.0.0.1:{port}"
+        th = threading.Thread(target=server.serve_forever, daemon=True)
+        th.start()
 
-        # 3. Student registration requires OTP verification
         try:
-            req(
+            # 1. Static & PWA asset serving checks
+            st, _, html = req(base_url, "/")
+            assert st == 200 and b"First Takbir 40 Days" in html
+            st, _, admin_html = req(base_url, "/admin/")
+            assert st == 200 and b"First Takbir 40 Days" in admin_html
+            st, _, icon_data = req(base_url, "/icons/icon-192.png")
+            assert st == 200 and icon_data.startswith(b"\x89PNG")
+            st, _, mf_data = req(base_url, "/manifest.json")
+            assert st == 200 and mf_data["name"] == "First Takbir 40 Days" and any(
+                "icon-512.png" in ic["src"] for ic in mf_data["icons"]
+            )
+            # /favicon.ico and missing .js must NOT fall back to index.html
+            st, fav_ctype, fav_data = req(base_url, "/favicon.ico")
+            assert st in (200, 204) and b"<!DOCTYPE html>" not in fav_data
+            assert "text/html" not in fav_ctype
+            expect_http_error(404, base_url, "/does-not-exist-123.js")
+
+            # 2. Batches list
+            st, _, batches = req(base_url, "/api/batches")
+            assert st == 200 and len(batches["batches"]) >= 3
+            batch1_id = batches["batches"][0]["id"]
+            batch2_id = batches["batches"][1]["id"]
+
+            # 3. Formatted mobile login works identically to normalized mobile
+            st, _, fmt_login = req(
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "01700-000001", "password": "123456"},
+            )
+            assert st == 200 and fmt_login["token"] and fmt_login["user"]["contact"] == "01700000001"
+
+            # 4. Student registration requires OTP verification
+            expect_http_error(
+                400,
                 base_url,
                 "/api/auth/register",
                 method="POST",
@@ -69,55 +108,67 @@ def main():
                     "password": "secret",
                 },
             )
-            raise AssertionError("Should reject registration without OTP")
-        except urllib.error.HTTPError as e:
-            assert e.code == 400
 
-        st, otp_res = req(
-            base_url,
-            "/api/auth/send-otp",
-            method="POST",
-            body={"contact": "tariqul@gmail.com"},
-        )
-        assert st == 200 and otp_res["demo_otp"]
+            st, _, otp_res = req(
+                base_url,
+                "/api/auth/send-otp",
+                method="POST",
+                body={"contact": "tariqul@gmail.com"},
+            )
+            assert st == 200 and otp_res["demo_otp"]
 
-        st, reg = req(
-            base_url,
-            "/api/auth/register",
-            method="POST",
-            body={
-                "name": "Tariqul Islam",
-                "roll": "205",
-                "batch_id": batch1_id,
-                "contact": "tariqul@gmail.com",
-                "otp_code": otp_res["demo_otp"],
-                "password": "secret",
-            },
-        )
-        assert st == 201 and reg["token"]
-        s_token = reg["token"]
+            st, _, reg = req(
+                base_url,
+                "/api/auth/register",
+                method="POST",
+                body={
+                    "name": "Tariqul Islam",
+                    "roll": "205",
+                    "batch_id": batch1_id,
+                    "contact": "tariqul@gmail.com",
+                    "otp_code": otp_res["demo_otp"],
+                    "password": "secret",
+                },
+            )
+            assert st == 201 and reg["token"]
+            s_token = reg["token"]
 
-        # 4. Log First Takbir prayer + verify student CANNOT overwrite after locking
-        st, pray_res = req(
-            base_url,
-            "/api/prayers/log",
-            method="POST",
-            token=s_token,
-            body={
-                "day_number": 1,
-                "waqt": "fajr",
-                "prayed_status": "jamaah_takbir",
-                "got_first_takbir": 1,
-                "prayed_time": "05:15",
-                "dua_after": 1,
-                "kalima_tasbih": 1,
-                "description": "Alhamdulillah caught first takbir",
-            },
-        )
-        assert st == 200 and pray_res["locked"] is True
+            # Register a second student in batch 1 (later promoted to scholar) and one with CSV formula name
+            _, _, otp2 = req(base_url, "/api/auth/send-otp", method="POST", body={"contact": "scholar@gmail.com"})
+            _, _, reg2 = req(
+                base_url,
+                "/api/auth/register",
+                method="POST",
+                body={
+                    "name": "Ustad Scholar",
+                    "roll": "206",
+                    "batch_id": batch1_id,
+                    "contact": "scholar@gmail.com",
+                    "otp_code": otp2["demo_otp"],
+                    "password": "secret",
+                },
+            )
+            scholar_uid = reg2["user"]["id"]
+            scholar_token = reg2["token"]
 
-        try:
-            req(
+            _, _, otp3 = req(base_url, "/api/auth/send-otp", method="POST", body={"contact": "01811-223344"})
+            _, _, reg3 = req(
+                base_url,
+                "/api/auth/register",
+                method="POST",
+                body={
+                    "name": "=CMD|'/C calc'!A0",
+                    "roll": "207",
+                    "batch_id": batch2_id,
+                    "contact": "01811-223344",
+                    "otp_code": otp3["demo_otp"],
+                    "password": "secret",
+                },
+            )
+            b2_token = reg3["token"]
+
+            # 5. Log First Takbir prayer + verify lock + server-side got_first_takbir + validation
+            st, _, pray_res = req(
                 base_url,
                 "/api/prayers/log",
                 method="POST",
@@ -125,186 +176,443 @@ def main():
                 body={
                     "day_number": 1,
                     "waqt": "fajr",
-                    "prayed_status": "missed",
-                    "got_first_takbir": 0,
+                    "prayed_status": "jamaah_takbir",
+                    "got_first_takbir": 0,  # should be computed server-side as 1
+                    "prayed_time": "05:15",
+                    "dua_after": 1,
+                    "kalima_tasbih": 1,
+                    "description": "Alhamdulillah caught first takbir",
                 },
             )
-            raise AssertionError("Student should not edit locked prayer")
-        except urllib.error.HTTPError as e:
-            assert e.code == 403
+            assert st == 200 and pray_res["locked"] is True and pray_res["got_first_takbir"] == 1
 
-        # 5. Log 4-month checklist item (Month 4, Day 15) + short description
-        st, _ = req(
-            base_url,
-            "/api/checklist/log",
-            method="POST",
-            token=s_token,
-            body={
-                "month_number": 4,
-                "day_of_month": 15,
-                "item_id": 3,
-                "completed": 1,
-                "count_value": 100,
-                "description": "Completed 100x Istighfar after Asr",
-            },
-        )
-        assert st == 200
+            # Student CANNOT overwrite locked prayer
+            expect_http_error(
+                403,
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={"day_number": 1, "waqt": "fajr", "prayed_status": "missed"},
+            )
 
-        st, _ = req(
-            base_url,
-            "/api/extras/log",
-            method="POST",
-            token=s_token,
-            body={
-                "fasting_type": "mon_thu",
-                "quran_pages": 4,
-                "journal_note": "Alhamdulillah productive day",
-                "sunnah_12": {"fajr_2": 1, "dhuhr_4": 1, "dhuhr_2": 1},
-                "sadaqah_done": 1,
-                "sadaqah_note": "Helped a neighbor",
-            },
-        )
-        assert st == 200
+            # Invalid prayed_status & invalid int return 400 (not 500)
+            expect_http_error(
+                400,
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={"day_number": 2, "waqt": "fajr", "prayed_status": "invalid_status"},
+            )
+            expect_http_error(
+                400,
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={"day_number": "not_an_int", "waqt": "fajr", "prayed_status": "missed"},
+            )
+            # Bengali numerals + server-side got_first_takbir = 0 when missed + non-string field returns 400 (not 500)
+            st, _, pray_bn = req(
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={
+                    "day_number": "২",
+                    "waqt": "dhuhr",
+                    "prayed_status": "missed",
+                    "got_first_takbir": 1,  # client lie must be ignored
+                },
+            )
+            assert st == 200 and pray_bn["got_first_takbir"] == 0
+            expect_http_error(
+                400,
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={"day_number": 2, "waqt": "asr", "prayed_status": "alone_ontime", "log_date": ["bad"]},
+            )
+            st, _, pray_alone = req(
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=s_token,
+                body={"day_number": 2, "waqt": "asr", "prayed_status": "alone_ontime", "got_first_takbir": 1},
+            )
+            assert st == 200 and pray_alone["got_first_takbir"] == 0
 
-        # 6. Admin login, inspect batch counts & student checklist, create 30-question quiz
-        st, adm = req(
-            base_url,
-            "/api/auth/login",
-            method="POST",
-            body={"contact": "admin@firsttakbir.org", "password": "admin123"},
-        )
-        assert st == 200 and adm["user"]["role"] == "admin"
-        a_token = adm["token"]
+            # 6. Checklist log + invalid item_id returns 400 (not 500)
+            st, _, _ = req(
+                base_url,
+                "/api/checklist/log",
+                method="POST",
+                token=s_token,
+                body={
+                    "month_number": 4,
+                    "day_of_month": 15,
+                    "item_id": 3,
+                    "completed": 1,
+                    "count_value": 100,
+                    "description": "Completed 100x Istighfar after Asr",
+                },
+            )
+            assert st == 200
+            expect_http_error(
+                400,
+                base_url,
+                "/api/checklist/log",
+                method="POST",
+                token=s_token,
+                body={"month_number": 1, "day_of_month": 1, "item_id": 99999, "completed": 1},
+            )
 
-        st, ov = req(base_url, "/api/admin/overview", token=a_token)
-        assert st == 200 and ov["summary"]["total_students"] >= 2 and len(ov["recent_reasons"]) >= 1
+            st, _, _ = req(
+                base_url,
+                "/api/extras/log",
+                method="POST",
+                token=s_token,
+                body={
+                    "fasting_type": "mon_thu",
+                    "quran_pages": 4,
+                    "journal_note": "Alhamdulillah productive day",
+                    "sunnah_12": {"fajr_2": 1, "dhuhr_4": 1, "dhuhr_2": 1},
+                    "sadaqah_done": 1,
+                    "sadaqah_note": "Helped a neighbor",
+                },
+            )
+            assert st == 200
 
-        st, bkp_bytes = req(base_url, "/api/admin/backup", token=a_token)
-        assert st == 200 and bkp_bytes.startswith(b"SQLite format 3")
-        st, opt_res = req(base_url, "/api/admin/optimize", method="POST", token=a_token, body={})
-        assert st == 200 and opt_res["ok"] is True
+            # 7. Admin login, backup, optimize, student inspection
+            st, _, adm = req(
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "admin@firsttakbir.org", "password": "admin123"},
+            )
+            assert st == 200 and adm["user"]["role"] == "admin"
+            a_token = adm["token"]
+            admin_uid = adm["user"]["id"]
 
-        st, sts = req(base_url, f"/api/admin/students?batch_id={batch1_id}", token=a_token)
-        assert st == 200 and len(sts["students"]) >= 2
-        sid = next(s["id"] for s in sts["students"] if s["contact"] == "tariqul@gmail.com")
+            # Admin cannot bypass /api/prayers/log lock either once submitted
+            st, _, _ = req(
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=a_token,
+                body={"day_number": 1, "waqt": "fajr", "prayed_status": "jamaah_takbir"},
+            )
+            assert st == 200
+            expect_http_error(
+                403,
+                base_url,
+                "/api/prayers/log",
+                method="POST",
+                token=a_token,
+                body={"day_number": 1, "waqt": "fajr", "prayed_status": "missed"},
+            )
+            # Admin cannot demote themselves
+            expect_http_error(
+                400,
+                base_url,
+                f"/api/admin/users/{admin_uid}/role",
+                method="POST",
+                token=a_token,
+                body={"role": "student"},
+            )
 
-        st, detail = req(base_url, f"/api/admin/students/{sid}", token=a_token)
-        assert st == 200 and len(detail["prayers"]) == 1 and len(detail["checklist"]) == 1
+            st, _, ov = req(base_url, "/api/admin/overview", token=a_token)
+            assert st == 200 and ov["summary"]["total_students"] >= 2 and len(ov["recent_reasons"]) >= 1
 
-        # Admin edits locked prayer
-        st, _ = req(
-            base_url,
-            f"/api/admin/students/{sid}/prayer",
-            method="POST",
-            token=a_token,
-            body={
-                "day_number": 1,
-                "waqt": "fajr",
-                "prayed_status": "jamaah_late",
-                "got_first_takbir": 0,
-                "prayed_time": "05:22",
-                "description": "Corrected by admin",
-            },
-        )
-        assert st == 200
-        st, detail_after = req(base_url, f"/api/admin/students/{sid}", token=a_token)
-        assert detail_after["prayers"][0]["prayed_status"] == "jamaah_late"
+            st, _, bkp_bytes = req(base_url, "/api/admin/backup", token=a_token)
+            assert st == 200 and bkp_bytes.startswith(b"SQLite format 3")
+            st, _, bkp_post_bytes = req(base_url, "/api/admin/backup", method="POST", token=a_token, body={})
+            assert st == 200 and bkp_post_bytes.startswith(b"SQLite format 3")
+            st, _, opt_res = req(base_url, "/api/admin/optimize", method="POST", token=a_token, body={})
+            assert st == 200 and opt_res["ok"] is True
 
-        # Create resource + 30-question quiz
-        st, res_pub = req(
-            base_url,
-            "/api/admin/resources",
-            method="POST",
-            token=a_token,
-            body={"title_bn": "ক্লাস শিট ১", "resource_type": "pdf", "content_text": "PDF notes"},
-        )
-        assert st == 201
-        qs_30 = [
-            {
-                "question_bn": f"প্রশ্ন {i}",
-                "options": ["A", "B", "C", "D"],
-                "correct_index": 0,
-            }
-            for i in range(1, 31)
-        ]
-        st, q_created = req(
-            base_url,
-            "/api/admin/quizzes",
-            method="POST",
-            token=a_token,
-            body={"resource_id": res_pub["id"], "title_bn": "৩০ প্রশ্নের কুইজ", "questions": qs_30},
-        )
-        assert st == 201 and q_created["added_questions"] == 30
+            st, _, sts = req(base_url, f"/api/admin/students?batch_id={batch1_id}", token=a_token)
+            assert st == 200 and len(sts["students"]) >= 2
+            sid = next(s["id"] for s in sts["students"] if s["contact"] == "tariqul@gmail.com")
 
-        # Student takes 30-question quiz
-        st, q_data = req(base_url, f"/api/quizzes/{q_created['quiz_id']}", token=s_token)
-        assert st == 200 and len(q_data["questions"]) == 30
-        ans = {str(q["id"]): 0 for q in q_data["questions"]}
-        st, graded = req(
-            base_url,
-            f"/api/quizzes/{q_created['quiz_id']}/submit",
-            method="POST",
-            token=s_token,
-            body={"answers": ans},
-        )
-        assert st == 200 and graded["score"] == 30 and graded["total_questions"] == 30
+            st, _, detail = req(base_url, f"/api/admin/students/{sid}", token=a_token)
+            assert st == 200 and len(detail["prayers"]) == 3 and len(detail["checklist"]) == 1
 
-        # Q&A + Scholar verify + CSV export
-        st, qa_new = req(
-            base_url,
-            "/api/qa",
-            method="POST",
-            token=s_token,
-            body={"title": "তাকবীরে উলা কখন পাওয়া হয়?", "question_text": "রুকুর আগে পেলে কি হবে?"},
-        )
-        assert st == 201
-        st, _ = req(
-            base_url,
-            f"/api/admin/qa/{qa_new['id']}/answer",
-            method="POST",
-            token=a_token,
-            body={"answer_text": "ইমামের তাকবীরে তাহরিমার সাথে শুরু করলে পূর্ণ তাকবীরে উলা পাওয়া যায়।", "scholar_verified": True},
-        )
-        assert st == 200
-        st, duas_res = req(base_url, "/api/duas")
-        assert st == 200 and len(duas_res["duas"]) >= 9
-        st, q114 = req(base_url, "/quran114.js")
-        assert st == 200 and b"QURAN_114_SURAHS" in q114
+            # Admin overrides locked prayer WITHOUT sending dua_after/kalima_tasbih -> MUST preserve 1, 1!
+            st, _, ov_res = req(
+                base_url,
+                f"/api/admin/students/{sid}/prayer",
+                method="POST",
+                token=a_token,
+                body={
+                    "day_number": 1,
+                    "waqt": "fajr",
+                    "prayed_status": "jamaah_late",
+                    "prayed_time": "05:22",
+                    "description": "Corrected by admin",
+                },
+            )
+            assert st == 200 and ov_res["got_first_takbir"] == 0
+            st, _, detail_after = req(base_url, f"/api/admin/students/{sid}", token=a_token)
+            fajr_row = next(p for p in detail_after["prayers"] if p["day_number"] == 1 and p["waqt"] == "fajr")
+            assert fajr_row["prayed_status"] == "jamaah_late"
+            assert fajr_row["dua_after"] == 1 and fajr_row["kalima_tasbih"] == 1
 
-        st, _ = req(
-            base_url,
-            f"/api/admin/users/{sid}/role",
-            method="POST",
-            token=a_token,
-            body={"role": "scholar"},
-        )
-        assert st == 200
-        st, _ = req(
-            base_url,
-            f"/api/admin/users/{sid}/role",
-            method="POST",
-            token=a_token,
-            body={"role": "student"},
-        )
-        assert st == 200
+            # 8. Promote scholar & verify RBAC (scholar allowed read/QA, blocked 403 on strict admin mutations)
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/users/{scholar_uid}/role",
+                method="POST",
+                token=a_token,
+                body={"role": "scholar"},
+            )
+            assert st == 200
 
-        st, csv_bytes = req(base_url, "/api/admin/export/csv", token=a_token)
-        assert st == 200 and b"Tariqul Islam" in csv_bytes
-        st, _ = req(
-            base_url,
-            f"/api/admin/qa/{qa_new['id']}/delete",
-            method="POST",
-            token=a_token,
-            body={},
-        )
-        assert st == 200
+            # Scholar allowed read routes
+            st, _, _ = req(base_url, "/api/admin/overview", token=scholar_token)
+            assert st == 200
+            st, _, _ = req(base_url, "/api/admin/students", token=scholar_token)
+            assert st == 200
+            st, _, _ = req(base_url, f"/api/admin/students/{sid}", token=scholar_token)
+            assert st == 200
+            st, _, _ = req(base_url, "/api/admin/export", token=scholar_token)
+            assert st == 200
 
-        print("ALL E2E TESTS PASSED SUCCESSFULLY!")
-    finally:
-        server.shutdown()
-        if os.path.exists(DB_PATH):
-            os.remove(DB_PATH)
-        init_db()
+            # Scholar blocked (403) from strict admin routes
+            expect_http_error(403, base_url, f"/api/admin/users/{sid}/role", method="POST", token=scholar_token, body={"role": "admin"})
+            expect_http_error(403, base_url, "/api/admin/backup", token=scholar_token)
+            expect_http_error(403, base_url, "/api/admin/backup", method="POST", token=scholar_token, body={})
+            expect_http_error(403, base_url, "/api/admin/optimize", method="POST", token=scholar_token, body={})
+            expect_http_error(
+                403,
+                base_url,
+                f"/api/admin/students/{sid}/prayer",
+                method="POST",
+                token=scholar_token,
+                body={"day_number": 1, "waqt": "fajr", "prayed_status": "missed"},
+            )
+            expect_http_error(403, base_url, "/api/admin/batches", method="POST", token=scholar_token, body={"name": "Rogue"})
+            expect_http_error(
+                403,
+                base_url,
+                "/api/admin/notices",
+                method="POST",
+                token=scholar_token,
+                body={"title_bn": "x", "body_bn": "y"},
+            )
+            expect_http_error(
+                403,
+                base_url,
+                "/api/admin/feedback",
+                method="POST",
+                token=scholar_token,
+                body={"student_id": sid, "message": "hi"},
+            )
+            expect_http_error(
+                403,
+                base_url,
+                "/api/admin/resources",
+                method="POST",
+                token=scholar_token,
+                body={"title_bn": "x"},
+            )
+
+            # 9. Resource PDF auth & batch restriction + quiz bulk validation
+            pdf_b64 = base64.b64encode(b"%PDF-1.4\n%test\n").decode("ascii")
+            st, _, res_b2 = req(
+                base_url,
+                "/api/admin/resources",
+                method="POST",
+                token=a_token,
+                body={
+                    "title_bn": "ব্যাচ ২ পিডিএফ",
+                    "resource_type": "pdf",
+                    "batch_id": batch2_id,
+                    "file_name": "batch2.pdf",
+                    "file_base64": pdf_b64,
+                },
+            )
+            assert st == 201
+            b2_res_id = res_b2["id"]
+
+            # Unauthenticated download blocked (401)
+            expect_http_error(401, base_url, f"/api/resources/{b2_res_id}/download")
+            # Batch 1 student blocked from Batch 2 PDF (403)
+            expect_http_error(403, base_url, f"/api/resources/{b2_res_id}/download", token=s_token)
+            # Batch 2 student can download Batch 2 PDF (200)
+            st, _, pdf_dl = req(base_url, f"/api/resources/{b2_res_id}/download", token=b2_token)
+            assert st == 200 and pdf_dl.startswith(b"%PDF-1.4")
+
+            # Quiz validation: reject empty questions, invalid correct_index, missing resource_id
+            expect_http_error(
+                400,
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={"resource_id": b2_res_id, "title_bn": "Empty", "questions": []},
+            )
+            expect_http_error(
+                400,
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={
+                    "resource_id": b2_res_id,
+                    "title_bn": "Bad Index",
+                    "questions": [{"question_bn": "Q?", "options": ["A", "B"], "correct_index": 5}],
+                },
+            )
+            expect_http_error(
+                404,
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={
+                    "resource_id": 999999,
+                    "title_bn": "Missing Res",
+                    "questions": [{"question_bn": "Q?", "options": ["A", "B"], "correct_index": 0}],
+                },
+            )
+            expect_http_error(
+                400,
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={
+                    "resource_id": b2_res_id,
+                    "title_bn": "Null Option",
+                    "questions": [{"question_bn": "Q?", "options": ["A", None], "correct_index": 0}],
+                },
+            )
+            expect_http_error(
+                400,
+                base_url,
+                "/api/admin/notices",
+                method="POST",
+                token=a_token,
+                body={"batch_id": 0, "title_bn": "Bad Batch", "body_bn": "Body"},
+            )
+
+            # Create batch-restricted quiz on b2_res_id -> Batch 1 student gets 403
+            st, _, b2_quiz = req(
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={
+                    "resource_id": b2_res_id,
+                    "title_bn": "ব্যাচ ২ কুইজ",
+                    "questions": [{"question_bn": "Q1", "options": ["A", "B"], "correct_index": 0}],
+                },
+            )
+            assert st == 201
+            expect_http_error(403, base_url, f"/api/quizzes/{b2_quiz['quiz_id']}", token=s_token)
+            expect_http_error(
+                403,
+                base_url,
+                f"/api/quizzes/{b2_quiz['quiz_id']}/submit",
+                method="POST",
+                token=s_token,
+                body={"answers": {}},
+            )
+
+            # Create public resource + 30-question quiz
+            st, _, res_pub = req(
+                base_url,
+                "/api/admin/resources",
+                method="POST",
+                token=a_token,
+                body={"title_bn": "ক্লাস শিট ১", "resource_type": "pdf", "content_text": "PDF notes"},
+            )
+            assert st == 201
+            qs_30 = [
+                {
+                    "question_bn": f"প্রশ্ন {i}",
+                    "options": ["A", "B", "C", "D"],
+                    "correct_index": 0,
+                }
+                for i in range(1, 31)
+            ]
+            st, _, q_created = req(
+                base_url,
+                "/api/admin/quizzes",
+                method="POST",
+                token=a_token,
+                body={"resource_id": res_pub["id"], "title_bn": "৩০ প্রশ্নের কুইজ", "questions": qs_30},
+            )
+            assert st == 201 and q_created["added_questions"] == 30
+
+            # Student takes 30-question quiz
+            st, _, q_data = req(base_url, f"/api/quizzes/{q_created['quiz_id']}", token=s_token)
+            assert st == 200 and len(q_data["questions"]) == 30
+            ans = {str(q["id"]): 0 for q in q_data["questions"]}
+            st, _, graded = req(
+                base_url,
+                f"/api/quizzes/{q_created['quiz_id']}/submit",
+                method="POST",
+                token=s_token,
+                body={"answers": ans},
+            )
+            assert st == 200 and graded["score"] == 30 and graded["total_questions"] == 30
+
+            # 10. Q&A + Scholar verify + delete notice/resource + CSV formula protection
+            st, _, qa_new = req(
+                base_url,
+                "/api/qa",
+                method="POST",
+                token=s_token,
+                body={"title": "তাকবীরে উলা কখন পাওয়া হয়?", "question_text": "রুকুর আগে পেলে কি হবে?"},
+            )
+            assert st == 201
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/qa/{qa_new['id']}/answer",
+                method="POST",
+                token=scholar_token,
+                body={"answer_text": "ইমামের তাকবীরে তাহরিমার সাথে শুরু করলে পূর্ণ তাকবীরে উলা পাওয়া যায়।", "scholar_verified": True},
+            )
+            assert st == 200
+            st, _, duas_res = req(base_url, "/api/duas")
+            assert st == 200 and len(duas_res["duas"]) >= 9
+            st, _, q114 = req(base_url, "/quran114.js")
+            assert st == 200 and b"QURAN_114_SURAHS" in q114
+
+            st, _, notice_res = req(
+                base_url,
+                "/api/admin/notices",
+                method="POST",
+                token=a_token,
+                body={"title_bn": "টেস্ট নোটিশ", "body_bn": "বিস্তারিত"},
+            )
+            assert st == 201
+            expect_http_error(403, base_url, f"/api/admin/notices/{notice_res['id']}", method="DELETE", token=scholar_token)
+            st, _, _ = req(base_url, f"/api/admin/notices/{notice_res['id']}", method="DELETE", token=a_token)
+            assert st == 200
+            expect_http_error(403, base_url, f"/api/admin/resources/{b2_res_id}", method="DELETE", token=scholar_token)
+            st, _, _ = req(base_url, f"/api/admin/resources/{b2_res_id}", method="DELETE", token=a_token)
+            assert st == 200
+
+            st, _, csv_bytes = req(base_url, "/api/admin/export/csv", token=a_token)
+            assert st == 200 and b"Tariqul Islam" in csv_bytes
+            assert b"'=CMD|'/C calc'!A0" in csv_bytes, "CSV formula injection must be neutralized"
+
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/qa/{qa_new['id']}",
+                method="DELETE",
+                token=scholar_token,
+            )
+            assert st == 200
+
+            print("ALL E2E & REGRESSION TESTS PASSED SUCCESSFULLY!")
+        finally:
+            server.shutdown()
 
 
 if __name__ == "__main__":

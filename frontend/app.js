@@ -2,9 +2,23 @@
   "use strict";
 
   const API_BASE =
-    window.location.port === "8000"
-      ? ""
-      : `${window.location.protocol}//${window.location.hostname}:8000`;
+    window.location.protocol === "file:"
+      ? "http://localhost:8000"
+      : "";
+
+  function loadStoredGoals() {
+    try {
+      const g = JSON.parse(localStorage.getItem("ft_personal_goals") || "null");
+      if (g && typeof g === "object") {
+        return {
+          dailyTakbir: Math.min(5, Math.max(1, Number(g.dailyTakbir) || 5)),
+          quranPages: Math.max(0, Number(g.quranPages) || 4),
+          targetPct: Math.min(100, Math.max(10, Number(g.targetPct) || 80)),
+        };
+      }
+    } catch (e) {}
+    return { dailyTakbir: 5, quranPages: 4, targetPct: 80 };
+  }
 
   const state = {
     lang: localStorage.getItem("ft_lang") || "bn",
@@ -21,6 +35,7 @@
     prayerStats: { streak: 0, total_takbir: 0, max_takbir: 200 },
     checklistItems: [],
     checklistLogs: [],
+    checklistDrafts: {},
     extras: [],
     duas: [],
     hadith: null,
@@ -32,9 +47,14 @@
     activeQuiz: null,
     quizAnswers: {},
     prayerDrafts: {},
+    surahCache: {},
+    personalGoals: loadStoredGoals(),
     deferredInstallPrompt: null,
     offlineQueue: JSON.parse(localStorage.getItem("ft_offline_queue") || "[]"),
   };
+
+  let sharedAudioCtx = null;
+  let checklistSyncTimers = {};
 
   const $ = (id) => document.getElementById(id);
   const t = (key) => (window.APP_I18N[state.lang] && window.APP_I18N[state.lang][key]) || key;
@@ -55,12 +75,86 @@
       .replace(/"/g, "&quot;");
   }
 
+  function csvSafe(val) {
+    const s = val == null ? "" : String(val);
+    if (s && /^[=+\-@\t\r]/.test(s)) return "'" + s;
+    return s;
+  }
+
   function localTodayStr() {
     const d = new Date();
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, "0");
     const day = String(d.getDate()).padStart(2, "0");
     return `${y}-${m}-${day}`;
+  }
+
+  function getDateForOffset(dayOffsetZeroBased) {
+    const baseStr = state.user?.start_date || localTodayStr();
+    const parts = baseStr.split("-").map(Number);
+    const dt = new Date(parts[0] || new Date().getFullYear(), (parts[1] || 1) - 1, parts[2] || 1);
+    dt.setDate(dt.getDate() + dayOffsetZeroBased);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function selectedPrayerDate() {
+    return getDateForOffset(state.selectedDay40 - 1);
+  }
+
+  function selectedChecklistDate() {
+    return getDateForOffset((state.selectedMonth - 1) * 30 + (state.selectedDay30 - 1));
+  }
+
+  function saveOfflineCache() {
+    if (!state.user) return;
+    try {
+      const payload = {
+        user: state.user,
+        prayerLogs: state.prayerLogs,
+        prayerStats: state.prayerStats,
+        checklistItems: state.checklistItems,
+        checklistLogs: state.checklistLogs,
+        extras: state.extras,
+        duas: state.duas,
+        hadith: state.hadith,
+        resources: state.resources,
+        notices: state.notices,
+        feedback: state.feedback,
+        qa: state.qa,
+        leaderboard: state.leaderboard,
+      };
+      localStorage.setItem("ft_offline_cache", JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  function hydrateStateFromCache(cached) {
+    state.user = cached.user;
+    state.prayerLogs = cached.prayerLogs || [];
+    state.prayerStats = cached.prayerStats || { streak: 0, total_takbir: 0 };
+    state.checklistItems = cached.checklistItems || [];
+    state.checklistLogs = cached.checklistLogs || [];
+    state.extras = cached.extras || [];
+    state.duas = cached.duas || [];
+    state.hadith = cached.hadith || null;
+    state.resources = cached.resources || [];
+    state.notices = cached.notices || [];
+    state.feedback = cached.feedback || [];
+    state.qa = cached.qa || [];
+    state.leaderboard = cached.leaderboard || [];
+
+    const offset = computeDayOffset(state.user.start_date);
+    state.selectedDay40 = Math.min(40, offset);
+    state.selectedMonth = Math.min(4, Math.floor((offset - 1) / 30) + 1);
+    state.selectedDay30 = ((offset - 1) % 30) + 1;
+
+    $("auth-view").classList.add("hidden");
+    $("app-view").classList.remove("hidden");
+    $("mobile-nav").classList.remove("hidden");
+    $("logout-btn").classList.remove("hidden");
+    renderAll();
   }
 
   function getCategoryMeta(cat) {
@@ -88,11 +182,22 @@
       headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(options.body);
     }
-    const res = await fetch(`${API_BASE}${path}`, Object.assign({}, options, { headers }));
+    let res;
+    try {
+      res = await fetch(`${API_BASE}${path}`, Object.assign({}, options, { headers }));
+    } catch (netErr) {
+      const err = new Error(netErr && netErr.message ? netErr.message : "Network error");
+      err.status = 0;
+      err.isNetworkError = true;
+      throw err;
+    }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const msg = state.lang === "bn" ? data.error_bn || data.error : data.error;
-      throw new Error(msg || "Request failed");
+      const err = new Error(msg || "Request failed");
+      err.status = res.status;
+      err.isNetworkError = false;
+      throw err;
     }
     return data;
   }
@@ -112,17 +217,19 @@
     try {
       await api(path, { method: "POST", body: payload });
       showToast(t("savedMsg"));
-      return true;
+      saveOfflineCache();
+      return { ok: true, offline: false };
     } catch (err) {
-      if (!navigator.onLine || err.message === "Failed to fetch") {
+      if (err.isNetworkError || err.status === 0 || !navigator.onLine) {
         state.offlineQueue.push({ path, payload, ts: Date.now() });
         localStorage.setItem("ft_offline_queue", JSON.stringify(state.offlineQueue));
+        saveOfflineCache();
         updateSyncPill();
         showToast(t("queuedOfflineMsg"));
-        return false;
+        return { ok: false, offline: true };
       }
       showToast(err.message);
-      return false;
+      return { ok: false, offline: false };
     }
   }
 
@@ -131,18 +238,24 @@
       updateSyncPill();
       return;
     }
+    const batch = state.offlineQueue.slice();
     const remaining = [];
-    for (const item of state.offlineQueue) {
+    for (const item of batch) {
       try {
         await api(item.path, { method: "POST", body: item.payload });
       } catch (e) {
+        if (e && e.status && e.status >= 400 && e.status < 500) {
+          // Drop permanently invalid/locked queued request so it doesn't block queue forever
+          continue;
+        }
         remaining.push(item);
       }
     }
-    state.offlineQueue = remaining;
-    localStorage.setItem("ft_offline_queue", JSON.stringify(remaining));
+    const newlyAdded = state.offlineQueue.slice(batch.length);
+    state.offlineQueue = remaining.concat(newlyAdded);
+    localStorage.setItem("ft_offline_queue", JSON.stringify(state.offlineQueue));
     updateSyncPill();
-    if (remaining.length === 0) {
+    if (state.offlineQueue.length === 0) {
       await loadAllData();
       showToast(t("online"));
     }
@@ -154,11 +267,24 @@
     localStorage.setItem("ft_theme", state.theme);
   }
 
+  function populateQuranSurahSelect() {
+    const sel = $("quran-surah-select");
+    if (!sel) return;
+    const prevVal = sel.value || "1";
+    const list = window.QURAN_114_SURAHS || [[1, "আল-ফাতিহা", "Al-Fatihah", 7]];
+    sel.innerHTML = list
+      .map((s) => `<option value="${s[0]}">${s[0]}. ${state.lang === "bn" ? s[1] : s[2]} (${s[3]})</option>`)
+      .join("");
+    sel.value = prevVal;
+  }
+
   function applyLanguage() {
     document.documentElement.lang = state.lang;
     localStorage.setItem("ft_lang", state.lang);
     $("brand-title").textContent = t("brandTitle");
     $("brand-sub").textContent = t("brandSub");
+    if ($("institute-name")) $("institute-name").textContent = t("instituteName");
+    if ($("institute-tagline")) $("institute-tagline").textContent = t("instituteTagline");
     $("install-app-btn").textContent = t("installApp");
     $("install-modal-title").textContent = t("installHelpTitle");
     $("install-modal-body").textContent = t("installHelpBody");
@@ -179,12 +305,22 @@
     $("lbl-quran-reader-title").textContent = t("quranReaderTitle");
     $("lbl-history-title").textContent = t("historyTitle");
     $("lbl-zakat-title").textContent = t("zakatTitle");
+    if ($("lbl-zakat-pill")) $("lbl-zakat-pill").textContent = t("zakatPill");
+    if ($("lbl-z-cash")) $("lbl-z-cash").textContent = t("zCash");
+    if ($("lbl-z-gold")) $("lbl-z-gold").textContent = t("zGold");
+    if ($("lbl-z-biz")) $("lbl-z-biz").textContent = t("zBiz");
+    if ($("lbl-z-debt")) $("lbl-z-debt").textContent = t("zDebt");
+    if ($("lbl-z-nisab")) $("lbl-z-nisab").textContent = t("zNisab");
+    if ($("lbl-duas-source-pill")) $("lbl-duas-source-pill").textContent = t("duasSourcePill");
+    if ($("lbl-calendar-title")) $("lbl-calendar-title").textContent = t("calendarTitle");
+
     $("lbl-reg-name").textContent = t("nameLabel");
     $("lbl-reg-roll").textContent = t("rollLabel");
     $("lbl-reg-batch").textContent = t("batchLabel");
     $("lbl-reg-contact").textContent = t("contactLabel");
     $("send-otp-btn").textContent = t("sendOtpBtn");
     $("lbl-reg-otp").textContent = t("otpLabel");
+    $("reg-otp").placeholder = t("otpPlaceholder");
     $("lbl-reg-password").textContent = t("passwordLabel");
     $("btn-reg-submit").textContent = t("registerBtn");
 
@@ -192,12 +328,21 @@
     $("tab-btn-checklist").textContent = t("tabChecklist");
     $("tab-btn-library").textContent = t("tabLibrary");
     $("tab-btn-community").textContent = t("tabCommunity");
+    if ($("mnav-takbir")) $("mnav-takbir").textContent = t("mnavTakbir");
+    if ($("mnav-checklist")) $("mnav-checklist").textContent = t("mnavChecklist");
+    if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
+    if ($("mnav-community")) $("mnav-community").textContent = t("mnavCommunity");
 
     $("lbl-hadith-day").textContent = t("hadithDay");
     $("lbl-takbir-progress").textContent = t("takbirProgress");
     $("lbl-streak").textContent = t("currentStreak");
     $("lbl-total-takbir").textContent = t("totalTakbir");
     $("open-40day-report-btn").textContent = t("report40Btn");
+    if ($("lbl-personal-goals-title")) $("lbl-personal-goals-title").textContent = t("personalGoalsTitle");
+    if ($("lbl-goal-daily-takbir")) $("lbl-goal-daily-takbir").textContent = t("goalDailyTakbirLabel");
+    if ($("lbl-goal-quran-pages")) $("lbl-goal-quran-pages").textContent = t("goalQuranPagesLabel");
+    if ($("lbl-goal-target-pct")) $("lbl-goal-target-pct").textContent = t("goalTargetPctLabel");
+
     $("lbl-jumuah-title").textContent = t("jumuahTitle");
     $("lbl-jumuah-kahf").textContent = t("jumuahKahf");
     $("lbl-jumuah-durood").textContent = t("jumuahDurood");
@@ -220,6 +365,8 @@
     $("lbl-fajr").textContent = t("fajrLabel");
     $("lbl-journal").textContent = t("journalLabel");
     $("extra-journal").placeholder = t("journalPlaceholder");
+    if ($("lbl-sadaqah-done")) $("lbl-sadaqah-done").textContent = t("sadaqahDoneLabel");
+    if ($("extra-sadaqah-note")) $("extra-sadaqah-note").placeholder = t("sadaqahNotePlaceholder");
     $("save-extras-btn").textContent = t("saveBtn");
 
     $("lbl-duas-section").textContent = t("duasSection");
@@ -243,6 +390,7 @@
     `;
     fastingSel.value = curFast;
 
+    populateQuranSurahSelect();
     applyTheme();
     updateSyncPill();
     if (state.user) {
@@ -317,6 +465,67 @@
     return state.prayerLogs.find((r) => r.day_number === dayNum && r.waqt === waqt);
   }
 
+  function renderPersonalGoals() {
+    const goals = state.personalGoals;
+    if ($("goal-daily-takbir") && document.activeElement !== $("goal-daily-takbir")) {
+      $("goal-daily-takbir").value = goals.dailyTakbir;
+    }
+    if ($("goal-quran-pages") && document.activeElement !== $("goal-quran-pages")) {
+      $("goal-quran-pages").value = goals.quranPages;
+    }
+    if ($("goal-target-pct") && document.activeElement !== $("goal-target-pct")) {
+      $("goal-target-pct").value = goals.targetPct;
+    }
+
+    const dayTakbir = state.prayerLogs.filter((r) => r.day_number === state.selectedDay40 && r.got_first_takbir === 1).length;
+    const totalTakbir = state.prayerLogs.filter((r) => r.got_first_takbir === 1).length;
+    const overallPct = Math.min(100, Math.round((totalTakbir / 200) * 100));
+    const selDate = selectedPrayerDate();
+    const ex = state.extras.find((e) => e.log_date === selDate) || {};
+    const quranRead = Number(ex.quran_pages || 0);
+
+    const dailyRatio = Math.min(100, Math.round((dayTakbir / Math.max(1, goals.dailyTakbir)) * 100));
+    const quranRatio = goals.quranPages > 0 ? Math.min(100, Math.round((quranRead / goals.quranPages) * 100)) : 100;
+    const targetRatio = Math.min(100, Math.round((overallPct / Math.max(1, goals.targetPct)) * 100));
+
+    const summaryEl = $("personal-goal-summary");
+    if (summaryEl) {
+      summaryEl.innerHTML =
+        state.lang === "bn"
+          ? `<span class="brand-subtitle">দৈনিক লক্ষ্য: ${dayTakbir}/${goals.dailyTakbir} ওয়াক্ত • ৪০-দিন লক্ষ্য: ${overallPct}%/${goals.targetPct}%</span>`
+          : `<span class="brand-subtitle">Daily Goal: ${dayTakbir}/${goals.dailyTakbir} prayers • 40-Day Goal: ${overallPct}%/${goals.targetPct}%</span>`;
+    }
+
+    const statusEl = $("personal-goal-status");
+    if (statusEl) {
+      statusEl.textContent = dayTakbir >= goals.dailyTakbir || overallPct >= goals.targetPct ? t("goalOnTrack") : t("goalKeepGoing");
+    }
+
+    const barsEl = $("personal-goals-bars");
+    if (barsEl) {
+      const bn = state.lang === "bn";
+      barsEl.innerHTML = `
+        <div class="stack-sm">
+          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+            <span>${bn ? `দিন ${state.selectedDay40} তাকবীর লক্ষ্য` : `Day ${state.selectedDay40} Takbir Goal`}</span>
+            <span>${dayTakbir} / ${goals.dailyTakbir}</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${dailyRatio}%"></div></div>
+          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+            <span>${bn ? "দৈনিক কুরআন লক্ষ্য" : "Daily Qur'an Goal"}</span>
+            <span>${quranRead} / ${goals.quranPages} ${bn ? "পৃষ্ঠা" : "pages"}</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${quranRatio}%"></div></div>
+          <div style="display:flex; justify-content:space-between; font-size:0.82rem;">
+            <span>${bn ? "৪০ দিনের সামগ্রিক লক্ষ্য" : "40-Day Target"}</span>
+            <span>${overallPct}% / ${goals.targetPct}%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${targetRatio}%"></div></div>
+        </div>
+      `;
+    }
+  }
+
   function renderTakbirTab() {
     const totalTakbir = state.prayerLogs.filter((r) => r.got_first_takbir === 1).length;
     const pct = Math.min(100, Math.round((totalTakbir / 200) * 100));
@@ -325,18 +534,7 @@
     $("stat-streak").textContent = `${state.prayerStats.streak || 0} ${t("daysCompleted")}`;
     $("stat-total-takbir").textContent = `${totalTakbir} / 200`;
 
-    // Milestone badges
-    const badges = [
-      { days: 7, labelBn: "৭ দিন", labelEn: "7d" },
-      { days: 20, labelBn: "২০ দিন", labelEn: "20d" },
-      { days: 40, labelBn: "৪০ দিন পূর্ণ", labelEn: "40d Full" },
-    ];
-    $("milestone-badges").innerHTML = badges
-      .map((b) => {
-        const earned = (state.prayerStats.streak || 0) >= b.days || totalTakbir >= b.days * 5;
-        return `<span class="pill ${earned ? "gold" : ""}">${state.lang === "bn" ? b.labelBn : b.labelEn}</span>`;
-      })
-      .join("");
+    renderPersonalGoals();
 
     // Day 1..40 strip
     const strip = $("day40-strip");
@@ -358,7 +556,7 @@
     });
 
     $("selected-day-label").textContent =
-      state.lang === "bn" ? `দিন ${state.selectedDay40} / ৪০` : `Day ${state.selectedDay40} / 40`;
+      state.lang === "bn" ? `দিন ${state.selectedDay40} / ৪০ (${selectedPrayerDate()})` : `Day ${state.selectedDay40} / 40 (${selectedPrayerDate()})`;
 
     // 5 Waqt Cards
     const container = $("waqt-cards-container");
@@ -382,6 +580,7 @@
         kalima_tasbih: 0,
         description: "",
       };
+      const timeId = `wt_${state.selectedDay40}_${w.key}`;
       return `
         <div class="prayer-card ${existing.got_first_takbir ? "takbir-done" : ""} ${isLocked ? "locked" : ""}" data-waqt="${w.key}" data-locked="${isLocked ? "1" : "0"}">
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -390,8 +589,8 @@
               ${isLocked ? `<span class="pill gold">${t("prayerLockedBadge")}</span>` : `<span class="brand-subtitle">${t("prayerLockHint")}</span>`}
             </div>
             <div style="display:flex; align-items:center; gap:8px;">
-              <label class="brand-subtitle">${t("timeLabel")}</label>
-              <input type="time" class="input waqt-time" style="min-height:36px; width:auto;" value="${escapeHtml(existing.prayed_time || "")}" ${isLocked ? "disabled" : ""} />
+              <label for="${timeId}" class="brand-subtitle">${t("timeLabel")}</label>
+              <input id="${timeId}" type="time" class="input waqt-time" style="min-height:36px; width:auto;" value="${escapeHtml(existing.prayed_time || "")}" ${isLocked ? "disabled" : ""} />
             </div>
           </div>
           <div class="status-chips">
@@ -412,8 +611,8 @@
             </label>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
-            <input type="text" class="input waqt-desc" style="flex:1; min-width:220px;" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(existing.description || "")}" ${isLocked ? "disabled" : ""} />
-            <button type="button" class="btn btn-primary btn-sm save-waqt-btn" ${isLocked ? "disabled" : ""}>${isLocked ? "Locked" : t("submitLockBtn")}</button>
+            <input type="text" class="input waqt-desc" style="flex:1; min-width:min(220px, 100%);" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(existing.description || "")}" ${isLocked ? "disabled" : ""} />
+            <button type="button" class="btn btn-primary btn-sm save-waqt-btn" ${isLocked ? "disabled" : ""}>${isLocked ? t("lockedLabel") : t("submitLockBtn")}</button>
           </div>
         </div>
       `;
@@ -465,21 +664,26 @@
         }
         const payload = {
           day_number: state.selectedDay40,
-          log_date: localTodayStr(),
+          log_date: selectedPrayerDate(),
           waqt,
           prayed_status: draft.prayed_status,
-          got_first_takbir: draft.got_first_takbir,
+          got_first_takbir: draft.prayed_status === "jamaah_takbir" ? 1 : 0,
           prayed_time: draft.prayed_time,
           dua_after: draft.dua_after,
           kalima_tasbih: draft.kalima_tasbih,
           description: draft.description,
+          locked: 1,
         };
-        const ok = await saveWithOfflineFallback("/api/prayers/log", payload);
-        if (ok || !navigator.onLine) {
+        const res = await saveWithOfflineFallback("/api/prayers/log", payload);
+        if (res.ok || res.offline) {
           state.prayerLogs.push(payload);
           delete state.prayerDrafts[draftKey];
+          saveOfflineCache();
+          renderTakbirTab();
         }
-        await refreshPrayersOnly();
+        if (res.ok) {
+          await refreshPrayersOnly();
+        }
       });
     });
 
@@ -495,8 +699,8 @@
       { key: "maghrib_2", rakah: 2, bn: "মাগরিবের পরে (২)", en: "After Maghrib (2)" },
       { key: "isha_2", rakah: 2, bn: "এশার পরে (২)", en: "After Isha (2)" },
     ];
-    const today = localTodayStr();
-    const ex = state.extras.find((e) => e.log_date === today) || {};
+    const targetDate = selectedPrayerDate();
+    const ex = state.extras.find((e) => e.log_date === targetDate) || {};
     let s12 = {};
     try {
       s12 = typeof ex.sunnah_12_json === "string" ? JSON.parse(ex.sunnah_12_json || "{}") : (ex.sunnah_12 || {});
@@ -517,22 +721,22 @@
       chk.addEventListener("change", async () => {
         s12[chk.dataset.skey] = chk.checked ? 1 : 0;
         const payload = {
-          log_date: today,
-          fasting_type: $("extra-fasting").value || ex.fasting_type || "none",
-          quran_pages: Number($("extra-quran").value || ex.quran_pages || 0),
-          journal_note: $("extra-journal").value || ex.journal_note || "",
-          jumuah_kahf: $("jumuah-kahf").checked ? 1 : 0,
-          jumuah_durood: $("jumuah-durood").checked ? 1 : 0,
-          jumuah_early: $("jumuah-early").checked ? 1 : 0,
-          sadaqah_done: $("extra-sadaqah-done").checked ? 1 : 0,
-          sadaqah_note: $("extra-sadaqah-note").value || "",
+          log_date: targetDate,
+          fasting_type: ex.fasting_type || "none",
+          quran_pages: Number(ex.quran_pages || 0),
+          journal_note: ex.journal_note || "",
+          jumuah_kahf: ex.jumuah_kahf ? 1 : 0,
+          jumuah_durood: ex.jumuah_durood ? 1 : 0,
+          jumuah_early: ex.jumuah_early ? 1 : 0,
+          sadaqah_done: ex.sadaqah_done ? 1 : 0,
+          sadaqah_note: ex.sadaqah_note || "",
           sunnah_12: s12,
         };
-        await saveWithOfflineFallback("/api/extras/log", payload);
-        const idx = state.extras.findIndex((e) => e.log_date === today);
+        const idx = state.extras.findIndex((e) => e.log_date === targetDate);
         const updated = Object.assign({}, ex, payload, { sunnah_12_json: JSON.stringify(s12) });
         if (idx >= 0) state.extras[idx] = updated;
         else state.extras.unshift(updated);
+        await saveWithOfflineFallback("/api/extras/log", payload);
         renderSunnah12();
       });
     });
@@ -549,7 +753,7 @@
       bars.push(`<div class="chart-bar ${cls}" style="height:${h}px;" title="Day ${d}: ${cnt}/5"></div>`);
     }
     $("takbir-chart-bars").innerHTML = bars.join("");
-    const aloneCnt = state.prayerLogs.filter((r) => r.prayed_status === "alone").length;
+    const aloneCnt = state.prayerLogs.filter((r) => r.prayed_status === "alone" || r.prayed_status === "alone_ontime").length;
     const lateCnt = state.prayerLogs.filter((r) => r.prayed_status === "jamaah_late").length;
     const missedCnt = state.prayerLogs.filter((r) => r.prayed_status === "missed").length;
     $("analytics-summary").textContent =
@@ -564,7 +768,7 @@
     $("certificate-card").innerHTML = `
       <p class="brand-subtitle" style="margin:0;">${t("certSubtitle")}</p>
       <h2 style="margin:8px 0; color:var(--accent-primary);">${t("certTitle")}</h2>
-      <p style="font-size:1.15rem; font-weight:600; margin:12px 0;">${escapeHtml(state.user.name)} — ${escapeHtml(state.user.batch_name)} (Roll: ${escapeHtml(state.user.roll)})</p>
+      <p style="font-size:1.15rem; font-weight:600; margin:12px 0;">${escapeHtml(state.user.name)} — ${escapeHtml(state.user.batch_name)} (${state.lang === "bn" ? "রোল" : "Roll"}: ${escapeHtml(state.user.roll)})</p>
       <p style="margin:8px 0; color:var(--text-secondary);">
         ${
           state.lang === "bn"
@@ -580,11 +784,11 @@
         const entry = getPrayerEntry(d, w.key);
         if (!entry) return `<td>—</td>`;
         if (entry.got_first_takbir) return `<td style="color:var(--accent-primary); font-weight:600;">★ ${escapeHtml(entry.prayed_time || "")}</td>`;
-        return `<td style="color:var(--accent-gold);">${escapeHtml(entry.prayed_status)}</td>`;
+        return `<td style="color:var(--accent-gold-pill);">${escapeHtml(entry.prayed_status)}</td>`;
       }).join("");
       const notes = window.WAQT_LIST.map((w) => {
         const e = getPrayerEntry(d, w.key);
-        return e && e.description ? `${w.en}: ${e.description}` : "";
+        return e && e.description ? `${state.lang === "bn" ? w.bn : w.en}: ${e.description}` : "";
       })
         .filter(Boolean)
         .join(" | ");
@@ -594,9 +798,9 @@
       <table class="matrix-table">
         <thead>
           <tr>
-            <th>Day</th>
+            <th>${t("matrixDayCol")}</th>
             ${window.WAQT_LIST.map((w) => `<th>${state.lang === "bn" ? w.bn : w.en}</th>`).join("")}
-            <th>Notes / কারণ</th>
+            <th>${t("matrixNotesCol")}</th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
@@ -611,6 +815,46 @@
         r.day_of_month === state.selectedDay30 &&
         r.item_id === itemId
     );
+  }
+
+  function getChecklistDraftKey(itemId) {
+    return `${state.selectedMonth}_${state.selectedDay30}_${itemId}`;
+  }
+
+  function getChecklistWorkingState(item) {
+    const draftKey = getChecklistDraftKey(item.id);
+    if (state.checklistDrafts[draftKey]) {
+      return state.checklistDrafts[draftKey];
+    }
+    const saved = getChecklistEntry(item.id);
+    return {
+      completed: saved ? (saved.completed ? 1 : 0) : 0,
+      count_value: saved ? Number(saved.count_value || 0) : 0,
+      description: saved ? (saved.description || "") : "",
+      hasSaved: !!saved,
+    };
+  }
+
+  function setChecklistDraft(item, patch) {
+    const draftKey = getChecklistDraftKey(item.id);
+    const cur = getChecklistWorkingState(item);
+    state.checklistDrafts[draftKey] = Object.assign({}, cur, patch);
+  }
+
+  function updateChecklistProgressHeader() {
+    const todayCompleted = state.checklistLogs.filter(
+      (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.completed === 1
+    ).length;
+    $("checklist-progress-label").textContent = `${t("monthLabel")} ${state.selectedMonth} • ${t("dayOfMonthLabel")} ${state.selectedDay30}: ${todayCompleted} / ${state.checklistItems.length}`;
+    const pct = state.checklistItems.length ? Math.round((todayCompleted / state.checklistItems.length) * 100) : 0;
+    $("checklist-progress-bar").style.width = `${pct}%`;
+
+    const activeDayBtn = $("day30-strip").querySelector(`[data-day30="${state.selectedDay30}"]`);
+    if (activeDayBtn) {
+      const spans = activeDayBtn.querySelectorAll("span");
+      if (spans[1]) spans[1].textContent = `${todayCompleted}/25`;
+      activeDayBtn.classList.toggle("complete", todayCompleted >= 20);
+    }
   }
 
   function renderChecklistTab() {
@@ -649,12 +893,7 @@
       });
     });
 
-    const todayCompleted = state.checklistLogs.filter(
-      (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.completed === 1
-    ).length;
-    $("checklist-progress-label").textContent = `${t("monthLabel")} ${state.selectedMonth} • ${t("dayOfMonthLabel")} ${state.selectedDay30}: ${todayCompleted} / ${state.checklistItems.length}`;
-    const pct = state.checklistItems.length ? Math.round((todayCompleted / state.checklistItems.length) * 100) : 0;
-    $("checklist-progress-bar").style.width = `${pct}%`;
+    updateChecklistProgressHeader();
 
     // Mode toggle buttons
     $("btn-mode-slide").className = `btn btn-sm ${state.checklistViewMode === "slide" ? "btn-primary" : ""}`;
@@ -673,15 +912,15 @@
     renderExtrasForm();
   }
 
-  async function saveChecklistItem(item, completed, countValue, description) {
+  function applyLocalChecklistEntry(item, completed, countValue, description) {
     const payload = {
       month_number: state.selectedMonth,
       day_of_month: state.selectedDay30,
-      log_date: localTodayStr(),
+      log_date: selectedChecklistDate(),
       item_id: item.id,
       completed: completed ? 1 : 0,
-      count_value: countValue,
-      description,
+      count_value: Math.max(0, Number(countValue || 0)),
+      description: description == null ? "" : String(description),
     };
     const idx = state.checklistLogs.findIndex(
       (r) =>
@@ -691,9 +930,37 @@
     );
     if (idx >= 0) state.checklistLogs[idx] = Object.assign({}, state.checklistLogs[idx], payload);
     else state.checklistLogs.push(payload);
+    setChecklistDraft(item, {
+      completed: payload.completed,
+      count_value: payload.count_value,
+      description: payload.description,
+      hasSaved: true,
+    });
+    updateChecklistProgressHeader();
+    return payload;
+  }
 
+  async function saveChecklistItem(item, completed, countValue, description, skipFullRender = false) {
+    const timerKey = getChecklistDraftKey(item.id);
+    if (checklistSyncTimers[timerKey]) {
+      clearTimeout(checklistSyncTimers[timerKey]);
+      delete checklistSyncTimers[timerKey];
+    }
+    const payload = applyLocalChecklistEntry(item, completed, countValue, description);
     await saveWithOfflineFallback("/api/checklist/log", payload);
-    renderChecklistTab();
+    if (!skipFullRender) {
+      renderChecklistTab();
+    }
+  }
+
+  function scheduleChecklistSync(item, completed, countValue, description) {
+    const timerKey = getChecklistDraftKey(item.id);
+    const payload = applyLocalChecklistEntry(item, completed, countValue, description);
+    clearTimeout(checklistSyncTimers[timerKey]);
+    checklistSyncTimers[timerKey] = setTimeout(() => {
+      delete checklistSyncTimers[timerKey];
+      saveWithOfflineFallback("/api/checklist/log", payload);
+    }, 450);
   }
 
   function renderChecklistSlide() {
@@ -702,14 +969,14 @@
     const idx = Math.max(0, Math.min(state.currentSlideIdx, state.checklistItems.length - 1));
     state.currentSlideIdx = idx;
     const item = state.checklistItems[idx];
-    const entry = getChecklistEntry(item.id) || { completed: 0, count_value: 0, description: "" };
+    const work = getChecklistWorkingState(item);
     const title = state.lang === "bn" ? item.title_bn : item.title_en;
 
     const tasbihHtml =
       item.target_count > 1
         ? `
         <div class="tasbih-widget">
-          <span class="tasbih-count" id="slide-tasbih-val">${entry.count_value || 0} / ${item.target_count}</span>
+          <span class="tasbih-count" id="slide-tasbih-val">${work.count_value || 0} / ${item.target_count}</span>
           <button type="button" class="btn btn-primary btn-sm" id="slide-tasbih-tap">${t("tasbihTap")}</button>
           <button type="button" class="btn btn-sm" id="slide-tasbih-ten">${t("tasbihTen")}</button>
           <button type="button" class="btn btn-sm" id="slide-tasbih-reset">${t("tasbihReset")}</button>
@@ -717,17 +984,14 @@
         : "";
 
     const cat = getCategoryMeta(item.category);
-    const hasSaved = state.checklistLogs.some(
-      (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.item_id === item.id
-    );
-    const isYes = entry.completed === 1;
-    const isNo = hasSaved && entry.completed === 0;
+    const isYes = work.completed === 1;
+    const isNo = work.hasSaved && work.completed === 0;
     stage.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border-hairline);">
         <span class="pill gold">${idx + 1} / ${state.checklistItems.length}</span>
-        <span class="pill ${isYes ? "success" : isNo ? "danger" : ""}" style="gap:6px;">
+        <span id="slide-status-pill" class="pill ${isYes ? "success" : isNo ? "danger" : ""}" style="gap:6px;">
           ${cat.svg}
-          <span>${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
+          <span id="slide-status-text">${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
         </span>
       </div>
       <div style="display:flex; align-items:center; gap:12px;">
@@ -740,8 +1004,8 @@
         <button type="button" class="yesno-btn ${isNo ? "active-no" : ""}" id="slide-no-btn">✕ ${t("noLabel")}</button>
       </div>
       <div class="field">
-        <label>${t("notePlaceholder")}</label>
-        <textarea class="textarea" id="slide-desc" placeholder="${escapeHtml(t("notePlaceholder"))}">${escapeHtml(entry.description || "")}</textarea>
+        <label for="slide-desc">${escapeHtml(t("notePlaceholder"))}</label>
+        <textarea class="textarea" id="slide-desc" placeholder="${escapeHtml(t("notePlaceholder"))}">${escapeHtml(work.description || "")}</textarea>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
         <div style="display:flex; gap:8px;">
@@ -752,33 +1016,66 @@
       </div>
     `;
 
-    let pendingDone = entry.completed ? 1 : 0;
-    $("slide-yes-btn").addEventListener("click", () => {
-      pendingDone = 1;
-      $("slide-yes-btn").classList.add("active-yes");
-      $("slide-no-btn").classList.remove("active-no");
+    const updateSlideIndicatorsInPlace = () => {
+      const cur = getChecklistWorkingState(item);
+      const yes = cur.completed === 1;
+      const no = cur.hasSaved && cur.completed === 0;
+      if ($("slide-tasbih-val")) {
+        $("slide-tasbih-val").textContent = `${cur.count_value || 0} / ${item.target_count}`;
+      }
+      $("slide-yes-btn").classList.toggle("active-yes", yes);
+      $("slide-no-btn").classList.toggle("active-no", no);
+      const pill = $("slide-status-pill");
+      const stTxt = $("slide-status-text");
+      if (pill && stTxt) {
+        pill.className = `pill ${yes ? "success" : no ? "danger" : ""}`;
+        stTxt.textContent = yes ? t("markedDone") : no ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en);
+      }
+    };
+
+    $("slide-desc").addEventListener("input", () => {
+      setChecklistDraft(item, { description: $("slide-desc").value });
     });
+
+    $("slide-yes-btn").addEventListener("click", () => {
+      const cur = getChecklistWorkingState(item);
+      const desc = $("slide-desc").value;
+      const nextCount = item.target_count > 1 ? Math.max(cur.count_value || 0, item.target_count) : 1;
+      setChecklistDraft(item, { completed: 1, count_value: nextCount, description: desc, hasSaved: true });
+      updateSlideIndicatorsInPlace();
+      scheduleChecklistSync(item, 1, nextCount, desc);
+    });
+
     $("slide-no-btn").addEventListener("click", () => {
-      pendingDone = 0;
-      $("slide-no-btn").classList.add("active-no");
-      $("slide-yes-btn").classList.remove("active-yes");
+      const desc = $("slide-desc").value;
+      setChecklistDraft(item, { completed: 0, count_value: 0, description: desc, hasSaved: true });
+      updateSlideIndicatorsInPlace();
+      scheduleChecklistSync(item, 0, 0, desc);
       $("slide-desc").focus();
     });
+
     $("slide-prev-btn").addEventListener("click", () => {
+      setChecklistDraft(item, { description: $("slide-desc").value });
       if (state.currentSlideIdx > 0) {
         state.currentSlideIdx--;
         renderChecklistSlide();
       }
     });
+
     $("slide-next-btn").addEventListener("click", () => {
+      setChecklistDraft(item, { description: $("slide-desc").value });
       if (state.currentSlideIdx < state.checklistItems.length - 1) {
         state.currentSlideIdx++;
         renderChecklistSlide();
       }
     });
+
     $("slide-save-note-btn").addEventListener("click", async () => {
-      const cnt = entry.count_value || (pendingDone ? item.target_count : 0);
-      await saveChecklistItem(item, pendingDone, cnt, $("slide-desc").value);
+      const cur = getChecklistWorkingState(item);
+      const desc = $("slide-desc").value;
+      const done = cur.completed ? 1 : 0;
+      const cnt = done ? (item.target_count > 1 ? (cur.count_value > 0 ? cur.count_value : item.target_count) : 1) : 0;
+      await saveChecklistItem(item, done, cnt, desc);
       if (state.currentSlideIdx < state.checklistItems.length - 1) {
         state.currentSlideIdx++;
         renderChecklistSlide();
@@ -786,14 +1083,23 @@
     });
 
     if (item.target_count > 1) {
-      const updateTasbih = (delta, reset = false) => {
-        const nextVal = reset ? 0 : (entry.count_value || 0) + delta;
-        const autoDone = nextVal >= item.target_count ? 1 : pendingDone;
-        saveChecklistItem(item, autoDone, nextVal, $("slide-desc").value);
+      const updateTasbihInPlace = (delta, reset = false) => {
+        const cur = getChecklistWorkingState(item);
+        const desc = $("slide-desc").value;
+        const nextVal = reset ? 0 : (cur.count_value || 0) + delta;
+        const nextDone = reset ? 0 : (nextVal >= item.target_count ? 1 : (cur.completed ? 1 : 0));
+        setChecklistDraft(item, {
+          completed: nextDone,
+          count_value: nextVal,
+          description: desc,
+          hasSaved: true,
+        });
+        updateSlideIndicatorsInPlace();
+        scheduleChecklistSync(item, nextDone, nextVal, desc);
       };
-      $("slide-tasbih-tap").addEventListener("click", () => updateTasbih(1));
-      $("slide-tasbih-ten").addEventListener("click", () => updateTasbih(10));
-      $("slide-tasbih-reset").addEventListener("click", () => updateTasbih(0, true));
+      $("slide-tasbih-tap").addEventListener("click", () => updateTasbihInPlace(1, false));
+      $("slide-tasbih-ten").addEventListener("click", () => updateTasbihInPlace(10, false));
+      $("slide-tasbih-reset").addEventListener("click", () => updateTasbihInPlace(0, true));
     }
   }
 
@@ -801,12 +1107,9 @@
     const grid = $("checklist-grid-view");
     grid.innerHTML = state.checklistItems
       .map((item) => {
-        const entry = getChecklistEntry(item.id) || { completed: 0, count_value: 0, description: "" };
-        const hasSaved = state.checklistLogs.some(
-          (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.item_id === item.id
-        );
-        const isYes = entry.completed === 1;
-        const isNo = hasSaved && entry.completed === 0;
+        const work = getChecklistWorkingState(item);
+        const isYes = work.completed === 1;
+        const isNo = work.hasSaved && work.completed === 0;
         const title = state.lang === "bn" ? item.title_bn : item.title_en;
         const cat = getCategoryMeta(item.category);
         return `
@@ -817,7 +1120,7 @@
                   <div class="cat-icon" aria-hidden="true">${cat.svg}</div>
                   <span class="pill">${item.id}</span>
                 </div>
-                <span class="pill ${isYes ? "success" : isNo ? "danger" : ""}">${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
+                <span class="pill grid-status-pill ${isYes ? "success" : isNo ? "danger" : ""}">${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
               </div>
               <div style="font-weight:500;">${escapeHtml(title)}</div>
               <div class="yesno-group">
@@ -827,14 +1130,15 @@
               ${
                 item.target_count > 1
                   ? `<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                       <span class="pill gold">${entry.count_value || 0}/${item.target_count}</span>
+                       <span class="pill gold grid-tasbih-val">${work.count_value || 0}/${item.target_count}</span>
                        <button type="button" class="btn btn-sm grid-tasbih-ten">+10</button>
+                       <button type="button" class="btn btn-sm grid-tasbih-reset">${t("tasbihReset")}</button>
                      </div>`
                   : ""
               }
             </div>
             <div style="display:flex; gap:6px;">
-              <input type="text" class="input grid-desc" style="min-height:38px; font-size:0.82rem;" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(entry.description || "")}" />
+              <input type="text" class="input grid-desc" style="min-height:38px; font-size:0.82rem; min-width:0;" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(work.description || "")}" />
               <button type="button" class="btn btn-sm btn-primary grid-save-btn">${t("saveBtn")}</button>
             </div>
           </article>
@@ -845,30 +1149,71 @@
     grid.querySelectorAll(".square-box").forEach((box) => {
       const id = Number(box.dataset.itemId);
       const item = state.checklistItems.find((i) => i.id === id);
-      const entry = getChecklistEntry(id) || { completed: 0, count_value: 0, description: "" };
-      let pendingDone = entry.completed ? 1 : 0;
       const yesBtn = box.querySelector(".grid-yes-btn");
       const noBtn = box.querySelector(".grid-no-btn");
+      const descEl = box.querySelector(".grid-desc");
+      const statusPill = box.querySelector(".grid-status-pill");
+      const valPill = box.querySelector(".grid-tasbih-val");
+      const cat = getCategoryMeta(item.category);
+
+      const syncBoxUi = () => {
+        const cur = getChecklistWorkingState(item);
+        const yes = cur.completed === 1;
+        const no = cur.hasSaved && cur.completed === 0;
+        box.classList.toggle("done", yes);
+        yesBtn.classList.toggle("active-yes", yes);
+        noBtn.classList.toggle("active-no", no);
+        if (valPill) valPill.textContent = `${cur.count_value || 0}/${item.target_count}`;
+        if (statusPill) {
+          statusPill.className = `pill grid-status-pill ${yes ? "success" : no ? "danger" : ""}`;
+          statusPill.textContent = yes ? t("markedDone") : no ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en);
+        }
+      };
+
+      descEl.addEventListener("input", () => {
+        setChecklistDraft(item, { description: descEl.value });
+      });
+
       yesBtn.addEventListener("click", () => {
-        pendingDone = 1;
-        yesBtn.classList.add("active-yes");
-        noBtn.classList.remove("active-no");
+        const cur = getChecklistWorkingState(item);
+        const nextCnt = item.target_count > 1 ? Math.max(cur.count_value || 0, item.target_count) : 1;
+        setChecklistDraft(item, { completed: 1, count_value: nextCnt, description: descEl.value, hasSaved: true });
+        syncBoxUi();
+        scheduleChecklistSync(item, 1, nextCnt, descEl.value);
       });
+
       noBtn.addEventListener("click", () => {
-        pendingDone = 0;
-        noBtn.classList.add("active-no");
-        yesBtn.classList.remove("active-yes");
-        box.querySelector(".grid-desc").focus();
+        setChecklistDraft(item, { completed: 0, count_value: 0, description: descEl.value, hasSaved: true });
+        syncBoxUi();
+        scheduleChecklistSync(item, 0, 0, descEl.value);
+        descEl.focus();
       });
+
       box.querySelector(".grid-save-btn").addEventListener("click", () => {
-        const cnt = entry.count_value || (pendingDone ? item.target_count : 0);
-        saveChecklistItem(item, pendingDone, cnt, box.querySelector(".grid-desc").value);
+        const cur = getChecklistWorkingState(item);
+        const done = cur.completed ? 1 : 0;
+        const cnt = done ? (item.target_count > 1 ? (cur.count_value > 0 ? cur.count_value : item.target_count) : 1) : 0;
+        saveChecklistItem(item, done, cnt, descEl.value, true).then(syncBoxUi);
       });
+
       const tenBtn = box.querySelector(".grid-tasbih-ten");
       if (tenBtn) {
         tenBtn.addEventListener("click", () => {
-          const nextVal = (entry.count_value || 0) + 10;
-          saveChecklistItem(item, nextVal >= item.target_count ? 1 : pendingDone, nextVal, box.querySelector(".grid-desc").value);
+          const cur = getChecklistWorkingState(item);
+          const nextVal = (cur.count_value || 0) + 10;
+          const nextDone = nextVal >= item.target_count ? 1 : (cur.completed ? 1 : 0);
+          setChecklistDraft(item, { completed: nextDone, count_value: nextVal, description: descEl.value, hasSaved: true });
+          syncBoxUi();
+          scheduleChecklistSync(item, nextDone, nextVal, descEl.value);
+        });
+      }
+
+      const resetBtn = box.querySelector(".grid-tasbih-reset");
+      if (resetBtn) {
+        resetBtn.addEventListener("click", () => {
+          setChecklistDraft(item, { completed: 0, count_value: 0, description: descEl.value, hasSaved: true });
+          syncBoxUi();
+          scheduleChecklistSync(item, 0, 0, descEl.value);
         });
       }
     });
@@ -926,7 +1271,7 @@
       const isSunnahFast = dow === 1 || dow === 4 || isBeed;
       const isFri = dow === 5;
       const bg = isToday
-        ? "var(--accent-primary); color:#fff;"
+        ? "var(--accent-primary-btn); color:#fff;"
         : isFri
         ? "var(--accent-gold-soft);"
         : isSunnahFast
@@ -941,8 +1286,11 @@
   }
 
   function renderExtrasForm() {
-    const today = localTodayStr();
-    const ex = state.extras.find((e) => e.log_date === today) || {};
+    const targetDate = selectedChecklistDate();
+    if ($("extras-date-pill")) {
+      $("extras-date-pill").textContent = `${t("extrasDatePrefix")}: ${targetDate}`;
+    }
+    const ex = state.extras.find((e) => e.log_date === targetDate) || {};
     $("extra-fasting").value = ex.fasting_type || "none";
     $("extra-quran").value = ex.quran_pages || 0;
     $("extra-journal").value = ex.journal_note || "";
@@ -963,19 +1311,26 @@
       utter.rate = 0.85;
       window.speechSynthesis.speak(utter);
     }
-    // Gentle audio confirmation tone via Web Audio API
+    // Gentle audio confirmation tone via shared Web Audio API context
     try {
-      const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+        sharedAudioCtx = new AudioCtx();
+      }
+      if (sharedAudioCtx.state === "suspended") {
+        sharedAudioCtx.resume().catch(() => {});
+      }
+      const osc = sharedAudioCtx.createOscillator();
+      const gain = sharedAudioCtx.createGain();
       osc.type = "sine";
       osc.frequency.value = 528;
-      gain.gain.setValueAtTime(0.05, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      gain.gain.setValueAtTime(0.05, sharedAudioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, sharedAudioCtx.currentTime + 0.35);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(sharedAudioCtx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.35);
+      osc.stop(sharedAudioCtx.currentTime + 0.35);
     } catch (e) {}
   }
 
@@ -1003,12 +1358,19 @@
       ayahs: [
         { ar: "قُلْ أَعُوْذُ بِرَبِّ الْفَلَقِ", tr_bn: "কুল আঊযু বিরাব্বিল ফালাক", bn: "বলুন, আমি আশ্রয় চাই ভোরের রবের নিকট।", en: "Say, I seek refuge in the Lord of daybreak." },
         { ar: "مِنْ شَرِّ مَا خَلَقَ", tr_bn: "মিন শাররি মা খালাক", bn: "তিনি যা সৃষ্টি করেছেন তার অনিষ্ট থেকে।", en: "From the evil of that which He created." },
+        { ar: "وَمِنْ شَرِّ غَاسِقٍ إِذَا وَقَبَ", tr_bn: "ওয়া মিন শাররি গাসিক্বিন ইযা ওয়াক্বাব", bn: "এবং রাতের অন্ধকারের অনিষ্ট থেকে, যখন তা গভীর হয়।", en: "And from the evil of darkness when it settles." },
+        { ar: "وَمِنْ شَرِّ النَّفّٰثٰتِ فِي الْعُقَدِ", tr_bn: "ওয়া মিন শাররিন নাফফাছাতি ফিল উক্বাদ", bn: "এবং গ্রন্থিতে ফুঁৎকার দানকারী নারীদের অনিষ্ট থেকে।", en: "And from the evil of the blowers in knots." },
+        { ar: "وَمِنْ شَرِّ حَاسِدٍ إِذَا حَسَدَ", tr_bn: "ওয়া মিন শাররি হাসিদিন ইযা হাসাদ", bn: "এবং হিংসুকের অনিষ্ট থেকে, যখন সে হিংসা করে।", en: "And from the evil of an envier when he envies." },
       ],
     },
     114: {
       ayahs: [
         { ar: "قُلْ أَعُوْذُ بِرَبِّ النَّاسِ", tr_bn: "কুল আঊযু বিরাব্বিন নাস", bn: "বলুন, আমি আশ্রয় গ্রহণ করছি মানুষের পালনকর্তার নিকট।", en: "Say, I seek refuge in the Lord of mankind." },
-        { ar: "مَلِكِ النَّاسِ • إِلٰهِ النَّاسِ", tr_bn: "মালিকিন নাস, ইলাহিন নাস", bn: "মানুষের অধিপতি, মানুষের ইলাহের নিকট।", en: "The Sovereign of mankind, the God of mankind." },
+        { ar: "مَلِكِ النَّاسِ", tr_bn: "মালিকিন নাস", bn: "মানুষের অধিপতির নিকট।", en: "The Sovereign of mankind." },
+        { ar: "إِلٰهِ النَّاسِ", tr_bn: "ইলাহিন নাস", bn: "মানুষের ইলাহের নিকট।", en: "The God of mankind." },
+        { ar: "مِنْ شَرِّ الْوَسْوَاسِ الْخَنَّاسِ", tr_bn: "মিন শাররিল ওয়াসওয়াসিল খান্নাস", bn: "আত্মগোপনকারী কুমন্ত্রণাদাতার অনিষ্ট থেকে।", en: "From the evil of the retreating whisperer." },
+        { ar: "الَّذِيْ يُوَسْوِسُ فِيْ صُدُوْرِ النَّاسِ", tr_bn: "আল্লাযী ইউওয়াসউইসু ফী সুদূরিন নাস", bn: "যে মানুষের অন্তরে কুমন্ত্রণা দেয়।", en: "Who whispers into the breasts of mankind." },
+        { ar: "مِنَ الْجِنَّةِ وَالنَّاسِ", tr_bn: "মিনাল জিন্নাতি ওয়ান নাস", bn: "জিন ও মানুষের মধ্য থেকে।", en: "From among the jinn and mankind." },
       ],
     },
   };
@@ -1016,15 +1378,32 @@
   function latinToBanglaPronunciation(txt) {
     if (!txt) return "";
     return txt
+      .replace(/\bAl-/gi, "আল-")
+      .replace(/\bWa-/gi, "ওয়া-")
+      .replace(/[āĀ]/g, "আ")
+      .replace(/[īĪ]/g, "ঈ")
+      .replace(/[ūŪ]/g, "ঊ")
+      .replace(/[ṣṢ]/g, "স")
+      .replace(/[ḥḤ]/g, "হ")
+      .replace(/[ṭṬ]/g, "ত")
+      .replace(/[ẓẒ]/g, "য")
+      .replace(/[ḍḌ]/g, "দ")
+      .replace(/['`’‘ʿʾ]/g, "")
       .replace(/th/gi, "ছ")
       .replace(/dh/gi, "য")
       .replace(/sh/gi, "শ")
       .replace(/kh/gi, "খ")
       .replace(/gh/gi, "গ")
+      .replace(/aw/gi, "আও")
+      .replace(/ay/gi, "আই")
       .replace(/aa/gi, "আ")
       .replace(/ee|ii/gi, "ঈ")
       .replace(/oo|uu/gi, "ঊ")
-      .replace(/['`’‘]/g, "")
+      .replace(/\ba/gi, "আ")
+      .replace(/\bi/gi, "ই")
+      .replace(/\bu/gi, "উ")
+      .replace(/\be/gi, "এ")
+      .replace(/\bo/gi, "ও")
       .replace(/b/gi, "ব")
       .replace(/c/gi, "ক")
       .replace(/d/gi, "দ")
@@ -1041,6 +1420,7 @@
       .replace(/r/gi, "র")
       .replace(/s/gi, "স")
       .replace(/t/gi, "ত")
+      .replace(/v/gi, "ভ")
       .replace(/w/gi, "ও")
       .replace(/y/gi, "ই")
       .replace(/z/gi, "য")
@@ -1051,20 +1431,46 @@
       .replace(/o/gi, "ো");
   }
 
+  function renderCachedSurah(num, cachedData, offline) {
+    const box = $("quran-ayahs-box");
+    const { arEd, trEd, bnEd, enEd } = cachedData;
+    box.innerHTML = arEd.ayahs
+      .map((a, i) => {
+        const rawTr = trEd.ayahs[i]?.text || "";
+        const trLine = offline && offline.ayahs[i]?.tr_bn
+          ? offline.ayahs[i].tr_bn
+          : `${latinToBanglaPronunciation(rawTr)} (${rawTr})`;
+        return `<div class="card card-sm stack-sm">
+          <span class="pill gold">${num}:${a.numberInSurah}</span>
+          <p class="arabic-text" style="margin:0;">${escapeHtml(a.text)}</p>
+          <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(trLine)}</p>
+          <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""))}</p>
+        </div>`;
+      })
+      .join("");
+  }
+
   async function loadSurahReader(num) {
     const box = $("quran-ayahs-box");
     const offline = OFFLINE_SURAHS[num];
+    if (state.surahCache[num]) {
+      renderCachedSurah(num, state.surahCache[num], offline);
+      return;
+    }
     if (offline) {
       box.innerHTML = offline.ayahs
         .map(
           (a, i) => `<div class="card card-sm stack-sm">
             <div style="display:flex; justify-content:space-between;"><span class="pill gold">${num}:${i + 1}</span></div>
             <p class="arabic-text" style="margin:0;">${escapeHtml(a.ar)}</p>
-            <p style="margin:0; font-weight:500; color:var(--accent-primary);">উচ্চারণ: ${escapeHtml(a.tr_bn)}</p>
-            <p style="margin:0; color:var(--text-secondary);">অর্থ: ${escapeHtml(state.lang === "bn" ? a.bn : a.en)}</p>
+            <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(a.tr_bn)}</p>
+            <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(state.lang === "bn" ? a.bn : a.en)}</p>
           </div>`
         )
         .join("");
+    } else if (!navigator.onLine) {
+      box.innerHTML = `<div class="card card-sm" style="color:var(--text-secondary);">${escapeHtml(t("surahOfflineMsg"))}</div>`;
+      return;
     } else {
       box.innerHTML = `<div class="pill">${state.lang === "bn" ? "সূরা লোড হচ্ছে..." : "Loading Surah..."}</div>`;
     }
@@ -1074,22 +1480,14 @@
         const json = await res.json();
         if (json.code === 200 && json.data && json.data.length === 4) {
           const [arEd, trEd, bnEd, enEd] = json.data;
-          box.innerHTML = arEd.ayahs
-            .map((a, i) => {
-              const rawTr = trEd.ayahs[i]?.text || "";
-              const trLine = offline && offline.ayahs[i]?.tr_bn
-                ? offline.ayahs[i].tr_bn
-                : `${latinToBanglaPronunciation(rawTr)} (${rawTr})`;
-              return `<div class="card card-sm stack-sm">
-                <span class="pill gold">${num}:${a.numberInSurah}</span>
-                <p class="arabic-text" style="margin:0;">${escapeHtml(a.text)}</p>
-                <p style="margin:0; font-weight:500; color:var(--accent-primary);">${state.lang === "bn" ? "উচ্চারণ:" : "Pronunciation:"} ${escapeHtml(trLine)}</p>
-                <p style="margin:0; color:var(--text-secondary);">${state.lang === "bn" ? "অর্থ:" : "Meaning:"} ${escapeHtml(state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""))}</p>
-              </div>`;
-            })
-            .join("");
+          state.surahCache[num] = { arEd, trEd, bnEd, enEd };
+          renderCachedSurah(num, state.surahCache[num], offline);
+          return;
         }
       } catch (e) {}
+      if (!offline) {
+        box.innerHTML = `<div class="card card-sm" style="color:var(--text-secondary);">${escapeHtml(t("surahOfflineMsg"))}</div>`;
+      }
     }
   }
 
@@ -1125,14 +1523,39 @@
     calcZakat();
   }
 
+  async function downloadProtectedPdf(resId, fileName) {
+    try {
+      const res = await fetch(`${API_BASE}/api/resources/${resId}/download`, {
+        headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error((state.lang === "bn" ? errData.error_bn || errData.error : errData.error) || "Download failed");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      a.download = fileName || `resource-${resId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   function renderLibraryTab() {
     // All 114 Surahs selector
     const sel = $("quran-surah-select");
     if (!sel.options.length) {
-      const list = window.QURAN_114_SURAHS || [[1, "আল-ফাতিহা", "Al-Fatihah", 7]];
-      sel.innerHTML = list
-        .map((s) => `<option value="${s[0]}">${s[0]}. ${state.lang === "bn" ? s[1] : s[2]} (${s[3]})</option>`)
-        .join("");
+      populateQuranSurahSelect();
+    }
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = "1";
       sel.addEventListener("change", () => loadSurahReader(Number(sel.value)));
     }
     loadSurahReader(Number(sel.value || 1));
@@ -1165,7 +1588,7 @@
     $("resources-list").innerHTML = state.resources
       .map((r) => {
         const pdfLink = r.file_name
-          ? `<a class="btn btn-sm" href="${API_BASE}/api/resources/${r.id}/download?token=${encodeURIComponent(state.token)}" target="_blank" rel="noopener">${t("downloadPdf")}</a>`
+          ? `<button type="button" class="btn btn-sm download-pdf-btn" data-res-id="${r.id}" data-fname="${escapeHtml(r.file_name)}">${t("downloadPdf")}</button>`
           : "";
         const quizBtn = r.quiz_id
           ? `<button type="button" class="btn btn-sm btn-primary start-quiz-btn" data-quiz-id="${r.quiz_id}">${t("startQuiz")} (${r.question_count})</button>`
@@ -1182,6 +1605,10 @@
         `;
       })
       .join("");
+
+    $("resources-list").querySelectorAll(".download-pdf-btn").forEach((btn) => {
+      btn.addEventListener("click", () => downloadProtectedPdf(Number(btn.dataset.resId), btn.dataset.fname));
+    });
 
     $("resources-list").querySelectorAll(".start-quiz-btn").forEach((btn) => {
       btn.addEventListener("click", () => startQuiz(Number(btn.dataset.quizId)));
@@ -1209,10 +1636,10 @@
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <h3 style="margin:0;">${escapeHtml(state.lang === "bn" ? quiz.title_bn : quiz.title_en)}</h3>
-          <button type="button" class="btn btn-sm" id="close-quiz-btn">✕</button>
+          <button type="button" class="btn btn-sm" id="close-quiz-btn" aria-label="Close quiz">✕</button>
         </div>
         <div class="pill success" style="font-size:1.1rem; padding:10px 16px;">
-          Score: ${result.score} / ${result.total_questions} (${result.percentage}%)
+          ${t("quizScoreLabel")}: ${result.score} / ${result.total_questions} (${result.percentage}%)
         </div>
         <div class="stack-sm">
           ${result.review
@@ -1220,7 +1647,7 @@
               (r, i) => `
             <div class="card card-sm stack-sm" style="border-color:${r.is_correct ? "var(--accent-primary)" : "var(--status-danger)"};">
               <strong>${i + 1}. ${escapeHtml(state.lang === "bn" ? r.question_bn : r.question_en)}</strong>
-              <div>${r.is_correct ? "✓ Correct" : "✕ Incorrect — Correct: " + escapeHtml(r.options[r.correct_index] || "")}</div>
+              <div>${r.is_correct ? t("quizCorrect") : `${t("quizIncorrectPrefix")}: ${escapeHtml(r.options[r.correct_index] || "")}`}</div>
               ${r.explanation_bn ? `<small style="color:var(--text-muted);">${escapeHtml(state.lang === "bn" ? r.explanation_bn : r.explanation_en)}</small>` : ""}
             </div>`
             )
@@ -1231,13 +1658,13 @@
       return;
     }
 
-    const prevBest = attempts && attempts.length ? `Last: ${attempts[0].score}/${attempts[0].total_questions}` : "";
+    const prevBest = attempts && attempts.length ? `${t("quizLastLabel")}: ${attempts[0].score}/${attempts[0].total_questions}` : "";
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <h3 style="margin:0;">${escapeHtml(state.lang === "bn" ? quiz.title_bn : quiz.title_en)} (${questions.length})</h3>
         <div style="display:flex; gap:8px; align-items:center;">
           ${prevBest ? `<span class="pill gold">${prevBest}</span>` : ""}
-          <button type="button" class="btn btn-sm" id="close-quiz-btn">✕</button>
+          <button type="button" class="btn btn-sm" id="close-quiz-btn" aria-label="Close quiz">✕</button>
         </div>
       </div>
       <div class="stack-md" id="quiz-questions-wrap">
@@ -1311,9 +1738,9 @@
     $("leaderboard-list").innerHTML = state.leaderboard
       .map(
         (u, idx) => `
-      <div class="card card-sm" style="display:flex; justify-content:space-between; align-items:center;">
-        <div><strong>#${idx + 1} ${escapeHtml(u.name)}</strong> <span class="brand-subtitle">(Roll: ${escapeHtml(u.roll)})</span></div>
-        <span class="pill success">${u.takbir_count} Takbir • ${u.checklist_count} Deeds</span>
+      <div class="card card-sm" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div><strong>#${idx + 1} ${escapeHtml(u.name)}</strong> <span class="brand-subtitle">(${state.lang === "bn" ? "রোল" : "Roll"}: ${escapeHtml(u.roll)})</span></div>
+        <span class="pill success">${u.takbir_count} ${t("takbirUnit")} • ${u.checklist_count} ${t("deedsUnit")}</span>
       </div>`
       )
       .join("");
@@ -1328,7 +1755,7 @@
             q.answer_text
               ? q.scholar_verified
                 ? `<span class="pill success">✓ ${t("scholarVerified")}</span>`
-                : `<span class="pill gold">Answered</span>`
+                : `<span class="pill gold">${t("answeredBadge")}</span>`
               : `<span class="pill warn">${t("pendingAnswer")}</span>`
           }
         </div>
@@ -1367,6 +1794,7 @@
       const p = await api("/api/prayers");
       state.prayerLogs = p.logs || [];
       state.prayerStats = p.stats || state.prayerStats;
+      saveOfflineCache();
       renderTakbirTab();
     } catch (e) {}
   }
@@ -1406,6 +1834,8 @@
     state.selectedMonth = Math.min(4, Math.floor((offset - 1) / 30) + 1);
     state.selectedDay30 = ((offset - 1) % 30) + 1;
 
+    saveOfflineCache();
+
     $("auth-view").classList.add("hidden");
     $("app-view").classList.remove("hidden");
     $("mobile-nav").classList.remove("hidden");
@@ -1426,7 +1856,13 @@
   function switchTab(tabName) {
     ["takbir", "checklist", "library", "community"].forEach((name) => {
       $(`panel-${name}`).classList.toggle("hidden", name !== tabName);
-      document.querySelectorAll(`[data-tab="${name}"]`).forEach((b) => b.classList.toggle("active", name === tabName));
+      document.querySelectorAll(`[data-tab="${name}"]`).forEach((b) => {
+        const active = name === tabName;
+        b.classList.toggle("active", active);
+        if (b.getAttribute("role") === "tab") {
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        }
+      });
     });
   }
 
@@ -1441,15 +1877,32 @@
     });
     $("show-login-btn").addEventListener("click", () => {
       $("show-login-btn").classList.add("active");
+      $("show-login-btn").setAttribute("aria-selected", "true");
       $("show-register-btn").classList.remove("active");
+      $("show-register-btn").setAttribute("aria-selected", "false");
       $("login-form").classList.remove("hidden");
       $("register-form").classList.add("hidden");
     });
     $("show-register-btn").addEventListener("click", () => {
       $("show-register-btn").classList.add("active");
+      $("show-register-btn").setAttribute("aria-selected", "true");
       $("show-login-btn").classList.remove("active");
+      $("show-login-btn").setAttribute("aria-selected", "false");
       $("register-form").classList.remove("hidden");
       $("login-form").classList.add("hidden");
+    });
+
+    const saveGoalsFromInputs = () => {
+      state.personalGoals = {
+        dailyTakbir: Math.min(5, Math.max(1, Number($("goal-daily-takbir")?.value || 5))),
+        quranPages: Math.max(0, Number($("goal-quran-pages")?.value || 0)),
+        targetPct: Math.min(100, Math.max(10, Number($("goal-target-pct")?.value || 80))),
+      };
+      localStorage.setItem("ft_personal_goals", JSON.stringify(state.personalGoals));
+      renderPersonalGoals();
+    };
+    ["goal-daily-takbir", "goal-quran-pages", "goal-target-pct"].forEach((gid) => {
+      if ($(gid)) $(gid).addEventListener("input", saveGoalsFromInputs);
     });
 
     $("login-form").addEventListener("submit", async (e) => {
@@ -1550,6 +2003,16 @@
     $("close-install-modal").addEventListener("click", () => {
       $("install-modal").classList.add("hidden");
     });
+    $("install-modal").addEventListener("click", (e) => {
+      if (e.target === $("install-modal")) {
+        $("install-modal").classList.add("hidden");
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !$("install-modal").classList.contains("hidden")) {
+        $("install-modal").classList.add("hidden");
+      }
+    });
 
     $("logout-btn").addEventListener("click", async () => {
       try {
@@ -1558,6 +2021,7 @@
       state.token = "";
       state.user = null;
       localStorage.removeItem("ft_token");
+      localStorage.removeItem("ft_offline_cache");
       $("auth-view").classList.remove("hidden");
       $("app-view").classList.add("hidden");
       $("mobile-nav").classList.add("hidden");
@@ -1587,28 +2051,32 @@
     $("export-my-csv-btn").addEventListener("click", () => {
       const lines = ["Day,Waqt,Status,FirstTakbir,Time,DuaAfter,Kalima,Reason"];
       state.prayerLogs.forEach((r) => {
-        const desc = `"${String(r.description || "").replace(/"/g, '""')}"`;
-        lines.push(`${r.day_number},${r.waqt},${r.prayed_status},${r.got_first_takbir},${r.prayed_time},${r.dua_after},${r.kalima_tasbih},${desc}`);
+        const q = (v) => `"${csvSafe(v).replace(/"/g, '""')}"`;
+        lines.push(`${r.day_number},${q(r.waqt)},${q(r.prayed_status)},${r.got_first_takbir},${q(r.prayed_time)},${r.dua_after},${r.kalima_tasbih},${q(r.description)}`);
       });
       const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = url;
       a.download = "my-40-day-takbir.csv";
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
     });
 
     $("calc-sunset").addEventListener("change", updateTahajjudCalc);
     $("calc-fajr").addEventListener("change", updateTahajjudCalc);
 
     const saveExtras = async () => {
-      const today = localTodayStr();
-      const existing = state.extras.find((e) => e.log_date === today) || {};
+      const targetDate = selectedChecklistDate();
+      const existing = state.extras.find((e) => e.log_date === targetDate) || {};
       let s12 = {};
       try {
         s12 = typeof existing.sunnah_12_json === "string" ? JSON.parse(existing.sunnah_12_json || "{}") : (existing.sunnah_12 || {});
       } catch (e) {}
       const payload = {
-        log_date: today,
+        log_date: targetDate,
         fasting_type: $("extra-fasting").value,
         quran_pages: Number($("extra-quran").value || 0),
         journal_note: $("extra-journal").value,
@@ -1619,11 +2087,12 @@
         sadaqah_note: $("extra-sadaqah-note").value,
         sunnah_12: s12,
       };
-      await saveWithOfflineFallback("/api/extras/log", payload);
       const idx = state.extras.findIndex((e) => e.log_date === payload.log_date);
       const merged = Object.assign({}, existing, payload, { sunnah_12_json: JSON.stringify(s12) });
       if (idx >= 0) state.extras[idx] = merged;
       else state.extras.unshift(merged);
+      await saveWithOfflineFallback("/api/extras/log", payload);
+      renderPersonalGoals();
     };
     $("save-extras-btn").addEventListener("click", saveExtras);
     ["jumuah-kahf", "jumuah-durood", "jumuah-early"].forEach((id) => $(id).addEventListener("change", saveExtras));
@@ -1639,6 +2108,7 @@
         $("qa-body").value = "";
         const qaRes = await api("/api/qa");
         state.qa = qaRes.questions || [];
+        saveOfflineCache();
         renderCommunityTab();
         showToast(t("savedMsg"));
       } catch (err) {
@@ -1658,6 +2128,7 @@
       try {
         await api("/api/settings/prayer-times", { method: "POST", body: { prayer_times } });
         state.user.prayer_times = prayer_times;
+        saveOfflineCache();
         renderBanner();
         showToast(t("savedMsg"));
       } catch (err) {
@@ -1681,8 +2152,19 @@
         await loadAllData();
         await flushOfflineQueue();
       } catch (e) {
-        localStorage.removeItem("ft_token");
-        state.token = "";
+        if (e && e.status === 401) {
+          localStorage.removeItem("ft_token");
+          localStorage.removeItem("ft_offline_cache");
+          state.token = "";
+        } else {
+          try {
+            const cached = JSON.parse(localStorage.getItem("ft_offline_cache") || "null");
+            if (cached && cached.user) {
+              hydrateStateFromCache(cached);
+              updateSyncPill();
+            }
+          } catch (cacheErr) {}
+        }
       }
     }
     setInterval(renderBanner, 30000);
