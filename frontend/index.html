@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>First Takbir 40 Days</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <meta name="theme-color" content="#0f6b4e" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title" id="brand-title">First Takbir 40 Days</h1>
+          <p class="brand-subtitle" id="brand-sub">আস-সুন্নাহ মুহাসাবা ও তাকবীরে উলা ট্র্যাকার</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span class="pill success" id="sync-pill">অনলাইন সিঙ্কড</span>
+        <button type="button" class="btn btn-sm btn-gold" id="install-app-btn">অ্যাপ ইনস্টল করুন</button>
+        <button type="button" class="btn btn-sm" id="lang-toggle" aria-label="Toggle Language">EN / বাংলা</button>
+        <button type="button" class="btn btn-sm" id="theme-toggle" aria-label="Toggle Theme">ডার্ক মোড</button>
+        <a href="/admin/" class="btn btn-sm" id="admin-link">অ্যাডমিন প্যানেল</a>
+        <button type="button" class="btn btn-sm hidden" id="logout-btn">লগআউট</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Auth View -->
+  <main id="auth-view" class="auth-wrapper">
+    <section class="card auth-card stack-md" aria-label="Authentication">
+      <div class="auth-switch" role="tablist">
+        <button type="button" id="show-login-btn" class="active" role="tab">লগইন</button>
+        <button type="button" id="show-register-btn" role="tab">নিবন্ধন (রেজিস্ট্রেশন)</button>
+      </div>
+
+      <!-- Login Form -->
+      <form id="login-form" class="stack-md">
+        <div class="field">
+          <label for="login-contact" id="lbl-login-contact">জিমেইল অথবা মোবাইল নম্বর</label>
+          <input class="input" id="login-contact" type="text" required placeholder="example@gmail.com / 017xxxxxxxx" />
+        </div>
+        <div class="field">
+          <label for="login-password" id="lbl-login-password">পাসওয়ার্ড / পিন</label>
+          <input class="input" id="login-password" type="password" required placeholder="••••••" />
+        </div>
+        <p class="pill warn hidden" id="login-error"></p>
+        <button type="submit" class="btn btn-primary" id="btn-login-submit">প্রবেশ করুন</button>
+        <button type="button" class="btn btn-gold btn-sm" id="demo-student-btn">১-ক্লিকে ডেমো শিক্ষার্থী প্যানেল দেখুন</button>
+        <p class="brand-subtitle" id="demo-hint">ডেমো শিক্ষার্থী: 01700000001 / 123456 • অ্যাডমিন: admin@firsttakbir.org / admin123</p>
+      </form>
+
+      <!-- Register Form -->
+      <form id="register-form" class="stack-md hidden">
+        <div class="field">
+          <label for="reg-name" id="lbl-reg-name">পূর্ণ নাম</label>
+          <input class="input" id="reg-name" type="text" required />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="reg-roll" id="lbl-reg-roll">রোল নম্বর</label>
+            <input class="input" id="reg-roll" type="text" required />
+          </div>
+          <div class="field">
+            <label for="reg-batch" id="lbl-reg-batch">ব্যাচ নির্বাচন করুন</label>
+            <select class="select" id="reg-batch" required></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="reg-contact" id="lbl-reg-contact">জিমেইল অথবা মোবাইল নম্বর</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input class="input" id="reg-contact" type="text" required placeholder="example@gmail.com / 017xxxxxxxx" style="flex:1; min-width:200px;" />
+            <button type="button" class="btn btn-gold btn-sm" id="send-otp-btn">ভেরিফিকেশন কোড পাঠান</button>
+          </div>
+          <div class="otp-showcase hidden" id="otp-showcase">
+            <div id="otp-status-msg" style="font-weight:500;"></div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;" id="otp-demo-row">
+              <strong style="font-size:1.3rem; letter-spacing:3px;" id="otp-demo-code"></strong>
+              <button type="button" class="btn btn-primary btn-sm" id="fill-otp-btn">কোডটি বসাও</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="reg-otp" id="lbl-reg-otp">৬-সংখ্যার ভেরিফিকেশন কোড (OTP)</label>
+          <input class="input" id="reg-otp" type="text" inputmode="numeric" maxlength="6" required placeholder="৬ সংখ্যার কোড দিন" />
+        </div>
+        <div class="field">
+          <label for="reg-password" id="lbl-reg-password">পাসওয়ার্ড / পিন</label>
+          <input class="input" id="reg-password" type="password" required minlength="4" />
+        </div>
+        <p class="pill warn hidden" id="reg-error"></p>
+        <button type="submit" class="btn btn-primary" id="btn-reg-submit">ভেরিফাই ও নিবন্ধন সম্পন্ন করুন</button>
+      </form>
+    </section>
+  </main>
+
+  <!-- Main Student App View -->
+  <main id="app-view" class="container hidden">
+    <!-- Auto Date & Next Prayer Banner -->
+    <section class="card card-sm stack-sm" style="margin-bottom: 16px;" id="student-banner">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div>
+          <div style="font-weight:600; font-size:1.05rem;" id="user-greeting"></div>
+          <div class="brand-subtitle" id="auto-dates-line"></div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="pill gold" id="next-prayer-pill"></span>
+          <span class="pill warn hidden" id="jamaat-alert-pill"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Desktop Navigation Tabs -->
+    <nav class="nav-tabs" aria-label="Main Sections">
+      <button type="button" class="nav-tab active" data-tab="takbir" id="tab-btn-takbir">তাকবীরে উলা (৪০ দিন)</button>
+      <button type="button" class="nav-tab" data-tab="checklist" id="tab-btn-checklist">দৈনিক আমল (৪ মাস)</button>
+      <button type="button" class="nav-tab" data-tab="library" id="tab-btn-library">দোয়া, পিডিএফ ও কুইজ</button>
+      <button type="button" class="nav-tab" data-tab="community" id="tab-btn-community">ফোরাম, র‍্যাংক ও সেটিংস</button>
+    </nav>
+
+    <!-- TAB 1: First Takbir 40 Days -->
+    <section id="panel-takbir" class="stack-lg">
+      <!-- Motivational Banner -->
+      <article class="card card-sm motive-banner stack-sm" id="motivational-banner">
+        <strong id="lbl-motive-title">মসজিদে জামাত ও তাকবীরে উলার মর্যাদা</strong>
+        <p style="margin:0; color:var(--text-secondary);" id="lbl-motive-body"></p>
+      </article>
+
+      <!-- Hadith of the Day -->
+      <article class="card stack-sm" id="hadith-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span class="pill gold" id="lbl-hadith-day">আজকের সহীহ হাদিস</span>
+          <span class="brand-subtitle" id="hadith-source"></span>
+        </div>
+        <p style="margin:4px 0 0; font-size:1rem; font-weight:500;" id="hadith-text"></p>
+      </article>
+
+      <!-- Stats & Progress -->
+      <div class="grid-3">
+        <div class="card card-sm stack-sm">
+          <span class="brand-subtitle" id="lbl-takbir-progress">৪০ দিনের তাকবীরে উলা অগ্রগতি</span>
+          <strong style="font-size:1.5rem;" id="stat-takbir-pct">0%</strong>
+          <div class="progress-track"><div class="progress-fill" id="stat-takbir-bar" style="width:0%"></div></div>
+        </div>
+        <div class="card card-sm stack-sm">
+          <span class="brand-subtitle" id="lbl-streak">টানা পূর্ণ দিন (স্ট্রিক)</span>
+          <strong style="font-size:1.5rem;" id="stat-streak">0 দিন</strong>
+          <div class="status-chips" id="milestone-badges"></div>
+        </div>
+        <div class="card card-sm stack-sm">
+          <span class="brand-subtitle" id="lbl-total-takbir">মোট তাকবীরে উলা</span>
+          <strong style="font-size:1.5rem;" id="stat-total-takbir">0 / 200</strong>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="open-40day-report-btn">৪০ দিনের পূর্ণ রিপোর্ট ও সনদ</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Jumu'ah Weekly Card (shown on Fridays or toggleable) -->
+      <article class="card card-sm stack-sm hidden" id="jumuah-card" style="border-color: var(--accent-gold);">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong id="lbl-jumuah-title">আজ জুমুআহ! সাপ্তাহিক বিশেষ আমল</strong>
+          <span class="pill gold">Jumu'ah</span>
+        </div>
+        <div style="display:flex; gap:16px; flex-wrap:wrap;">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" id="jumuah-kahf" /> <span id="lbl-jumuah-kahf">সূরা কাহাফ তিলাওয়াত করেছি</span></label>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" id="jumuah-durood" /> <span id="lbl-jumuah-durood">বেশি বেশি দরুদ শরিফ পাঠ করেছি</span></label>
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;"><input type="checkbox" id="jumuah-early" /> <span id="lbl-jumuah-early">আগেভাগে গোসল করে মসজিদে গিয়েছি</span></label>
+        </div>
+      </article>
+
+      <!-- Day 1-40 Selector & 5 Waqt Cards -->
+      <section class="card stack-md">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-select-day40">দিন নির্বাচন করুন (১–৪০)</h2>
+          <span class="pill" id="selected-day-label">Day 1</span>
+        </div>
+        <div class="day-strip" id="day40-strip"></div>
+        <div class="stack-md" id="waqt-cards-container"></div>
+      </section>
+
+      <!-- 12 Rak'ah Sunnah Mu'akkadah Daily Tracker -->
+      <section class="card card-sm stack-sm" id="sunnah12-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong id="lbl-sunnah12-title">১২ রাকাআত সুন্নতে মুয়াক্কাদা সালাত (দৈনিক)</strong>
+          <span class="pill success" id="sunnah12-count">0 / 12</span>
+        </div>
+        <div style="display:flex; gap:12px; flex-wrap:wrap;" id="sunnah12-checks"></div>
+      </section>
+
+      <!-- 40-Day Prayer Consistency & History Graph -->
+      <section class="card card-sm stack-sm" id="analytics-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong id="lbl-analytics-title">৪০ দিনের সালাত ধারাবাহিকতা ও রেকর্ড গ্রাফ</strong>
+          <span class="brand-subtitle" id="analytics-summary"></span>
+        </div>
+        <div class="chart-bars" id="takbir-chart-bars" aria-label="40-Day First Takbir Chart"></div>
+      </section>
+
+      <!-- Recovery / Taubah Guide -->
+      <article class="card card-sm stack-sm" id="recovery-card">
+        <strong id="lbl-recovery-title">কোনো ওয়াক্ত ছুটে গেলে করণীয় (তাওবা ও ক্বাযা গাইড)</strong>
+        <p style="margin:0; color:var(--text-secondary);" id="lbl-recovery-body"></p>
+      </article>
+
+      <!-- 40-Day Matrix & Certificate Modal/Section -->
+      <section class="card stack-md hidden" id="report-40-section">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;" class="no-print">
+          <h2 style="margin:0; font-size:1.15rem;" id="lbl-report40-heading">৪০ দিনের পূর্ণ রিপোর্ট ও সনদ</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="export-my-csv-btn">CSV ডাউনলোড</button>
+            <button type="button" class="btn btn-sm btn-gold" id="print-cert-btn">প্রিন্ট / PDF সনদ</button>
+            <button type="button" class="btn btn-sm" id="close-40-report-btn">✕</button>
+          </div>
+        </div>
+        <div class="certificate-box" id="certificate-card"></div>
+        <div class="matrix-wrap" id="matrix-40-wrap"></div>
+      </section>
+    </section>
+
+    <!-- TAB 2: 4-Month (30x4 = 120 Days) 25-Item Muhasaba Checklist -->
+    <section id="panel-checklist" class="stack-lg hidden">
+      <!-- Month 1-4 & Day 1-30 Selector + Mode Switch -->
+      <section class="card stack-md">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;" id="month-selector"></div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-mode-slide">স্লাইড মোড (ধাপে ধাপে)</button>
+            <button type="button" class="btn btn-sm" id="btn-mode-grid">চারকোনা বক্স মোড</button>
+          </div>
+        </div>
+        <div class="day-strip" id="day30-strip"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+          <span class="brand-subtitle" id="checklist-progress-label">0 / 25</span>
+          <div class="progress-track" style="max-width:300px;"><div class="progress-fill" id="checklist-progress-bar" style="width:0%"></div></div>
+        </div>
+      </section>
+
+      <!-- Slide View Container -->
+      <section id="checklist-slide-view" class="slide-stage"></section>
+
+      <!-- Square Grid View Container -->
+      <section id="checklist-grid-view" class="checklist-grid hidden"></section>
+
+      <!-- Integrated Islamic + Gregorian Monthly Calendar -->
+      <section class="card stack-sm" id="calendar-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong id="lbl-calendar-title">সমন্বিত ঈসায়ী ও হিজরী ক্যালেন্ডার</strong>
+          <span class="pill gold" id="calendar-month-badge"></span>
+        </div>
+        <div id="islamic-calendar-grid" style="display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:6px;"></div>
+      </section>
+
+      <!-- Daily Extras: Fasting, Quran, Sadaqah, Tahajjud Calculator, Muhasaba Journal -->
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-extras-title">রোজা, কুরআন, তাহাজ্জুদ ও আত্মপর্যালোচনা</h2>
+        <div class="pill warn" id="lbl-fasting-reminder"></div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="extra-fasting" id="lbl-fasting">আজকের সিয়াম</label>
+            <select class="select" id="extra-fasting"></select>
+          </div>
+          <div class="field">
+            <label for="extra-quran" id="lbl-quran">আজকের কুরআন তিলাওয়াত (পৃষ্ঠা)</label>
+            <input class="input" id="extra-quran" type="number" min="0" value="0" />
+          </div>
+        </div>
+
+        <!-- Tahajjud Calculator -->
+        <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
+          <strong id="lbl-tahajjud-title">তাহাজ্জুদের শেষ তৃতীয়াংশ হিসাব</strong>
+          <div class="grid-3">
+            <div class="field">
+              <label for="calc-sunset" id="lbl-sunset">মাগরিব/সূর্যাস্ত</label>
+              <input class="input" id="calc-sunset" type="time" value="17:20" />
+            </div>
+            <div class="field">
+              <label for="calc-fajr" id="lbl-fajr">ফজর শুরু</label>
+              <input class="input" id="calc-fajr" type="time" value="05:05" />
+            </div>
+            <div class="field">
+              <label>&nbsp;</label>
+              <div class="pill success" id="tahajjud-result" style="min-height:44px; justify-content:center;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="extra-journal" id="lbl-journal">দৈনিক আত্মপর্যালোচনা (মুহাসাবা নোট)</label>
+          <textarea class="textarea" id="extra-journal"></textarea>
+        </div>
+        <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
+          <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input type="checkbox" id="extra-sadaqah-done" />
+            <strong>আজ সাদাকাহ্ / বিশেষ কোনো ভালো কাজ করেছি</strong>
+          </label>
+          <input class="input" id="extra-sadaqah-note" type="text" placeholder="যেমন: মিসকিনকে দান, কাউকে সাহায্য বা হাসিমুখে কথা বলা..." />
+        </div>
+        <div>
+          <button type="button" class="btn btn-primary" id="save-extras-btn">সংরক্ষণ করুন</button>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 3: Contextual Duas (Audio), Qur'an Reader, History, Zakat, Class PDFs, Hadith & Quizzes -->
+    <section id="panel-library" class="stack-lg hidden">
+      <section class="card stack-md" id="quran-reader-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-quran-reader-title">পবিত্র কুরআন তিলাওয়াত ও অনুবাদ</h2>
+          <select class="select" id="quran-surah-select" style="width:auto; min-width:220px;"></select>
+        </div>
+        <div class="stack-sm" id="quran-ayahs-box"></div>
+      </section>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, অর্থ ও অডিও)</h2>
+        <div class="grid-2" id="duas-list"></div>
+      </section>
+
+      <div class="grid-2">
+        <section class="card stack-md" id="salah-history-card">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-history-title">সালাতের ইতিহাস ও ফযিলত</h2>
+          <div class="stack-sm" id="salah-history-body"></div>
+        </section>
+
+        <section class="card stack-md" id="zakat-card">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-zakat-title">যাকাত ক্যালকুলেটর (২.৫% হিসাব)</h2>
+          <div class="grid-2">
+            <div class="field"><label>নগদ ও ব্যাংক ব্যালেন্স</label><input class="input zakat-in" id="z-cash" type="number" min="0" value="0" /></div>
+            <div class="field"><label>স্বর্ণ ও রৌপ্যের মূল্য</label><input class="input zakat-in" id="z-gold" type="number" min="0" value="0" /></div>
+            <div class="field"><label>ব্যবসায়িক পণ্য ও বিনিয়োগ</label><input class="input zakat-in" id="z-biz" type="number" min="0" value="0" /></div>
+            <div class="field"><label>ঋণ / দেনা (বাদ যাবে)</label><input class="input zakat-in" id="z-debt" type="number" min="0" value="0" /></div>
+          </div>
+          <div class="field">
+            <label>বর্তমান নিসাব (সর্বনিম্ন মূল্য, যেমন রৌপ্য/স্বর্ণ অনুমান)</label>
+            <input class="input zakat-in" id="z-nisab" type="number" min="0" value="95000" />
+          </div>
+          <div class="pill success" id="zakat-result" style="padding:12px; font-size:1rem;"></div>
+        </section>
+      </div>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-pdfs-section">ক্লাসের পিডিএফ, হাদিস ও নিজেকে যাচাই কুইজ</h2>
+        <div class="stack-md" id="resources-list"></div>
+      </section>
+
+      <!-- Active Quiz Runner -->
+      <section class="card stack-md hidden" id="quiz-runner-card"></section>
+    </section>
+
+    <!-- TAB 4: Feedback, Notices, Q&A Forum, Leaderboard & Settings -->
+    <section id="panel-community" class="stack-lg hidden">
+      <div class="grid-2">
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-feedback-section">অ্যাডমিন/উস্তাদের ব্যক্তিগত মন্তব্য ও নোটিশ</h2>
+          <div class="stack-sm" id="notices-list"></div>
+          <div class="stack-sm" id="feedback-list"></div>
+        </section>
+
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-leaderboard-section">ব্যাচ সম্মাননা তালিকা (ফাসতাবিকুল খাইরাত)</h2>
+          <div class="stack-sm" id="leaderboard-list"></div>
+        </section>
+      </div>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-qa-section">উস্তাদ-শিক্ষার্থী প্রশ্নোত্তর ফোরাম (স্কলার যাচাইকৃত)</h2>
+        <form id="qa-form" class="stack-sm">
+          <input class="input" id="qa-title" type="text" required />
+          <textarea class="textarea" id="qa-body" required></textarea>
+          <div><button type="submit" class="btn btn-primary" id="btn-qa-submit">প্রশ্ন পাঠান</button></div>
+        </form>
+        <div class="stack-md" id="qa-list"></div>
+      </section>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-settings-section">আমার মসজিদের জামাতের সময় সেটিংস</h2>
+        <form id="prayer-times-form" class="grid-3">
+          <div class="field"><label for="pt-fajr">Fajr / ফজর</label><input class="input" id="pt-fajr" type="time" /></div>
+          <div class="field"><label for="pt-dhuhr">Dhuhr / যোহর</label><input class="input" id="pt-dhuhr" type="time" /></div>
+          <div class="field"><label for="pt-asr">Asr / আসর</label><input class="input" id="pt-asr" type="time" /></div>
+          <div class="field"><label for="pt-maghrib">Maghrib / মাগরিব</label><input class="input" id="pt-maghrib" type="time" /></div>
+          <div class="field"><label for="pt-isha">Isha / এশা</label><input class="input" id="pt-isha" type="time" /></div>
+          <div class="field"><label>&nbsp;</label><button type="submit" class="btn btn-primary" id="save-pt-btn">সংরক্ষণ করুন</button></div>
+        </form>
+      </section>
+    </section>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-bottom-nav hidden" id="mobile-nav" aria-label="Mobile Navigation">
+    <button type="button" data-tab="takbir" class="active">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      <span id="mnav-takbir">৪০ দিন</span>
+    </button>
+    <button type="button" data-tab="checklist">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      <span id="mnav-checklist">আমল</span>
+    </button>
+    <button type="button" data-tab="library">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+      <span id="mnav-library">পিডিএফ/কুইজ</span>
+    </button>
+    <button type="button" data-tab="community">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span id="mnav-community">ফোরাম</span>
+    </button>
+  </nav>
+
+  <!-- PWA Install Instructions Modal -->
+  <div id="install-modal" class="hidden" style="position:fixed; inset:0; z-index:90; background:rgba(0,0,0,0.55); display:grid; place-items:center; padding:16px;" role="dialog" aria-modal="true">
+    <div class="card stack-md" style="max-width:440px; width:100%;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0;" id="install-modal-title">মোবাইল বা পিসিতে ওয়েব অ্যাপ ইনস্টল</h3>
+        <button type="button" class="btn btn-sm" id="close-install-modal">✕</button>
+      </div>
+      <p style="margin:0; color:var(--text-secondary);" id="install-modal-body"></p>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast-el" role="status"></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

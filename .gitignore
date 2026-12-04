@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+backend/data/*.db
+backend/data/backups/
+backend/data/pdfs/*
+!backend/data/pdfs/.gitkeep
+.DS_Store
+*.log

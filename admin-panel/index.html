@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="bn" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin & Scholar Panel — First Takbir 40 Days</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="admin.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title" id="admin-brand-title">First Takbir 40 Days — অ্যাডমিন ও স্কলার প্যানেল</h1>
+          <p class="brand-subtitle" id="admin-brand-sub">ব্যাচ ব্যবস্থাপনা, শিক্ষার্থী চেকলিস্ট, পিডিএফ ও কুইজ কন্ট্রোল</p>
+        </div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <span class="pill success hidden" id="admin-live-pill">লাইভ সিঙ্ক (১০ সেঃ)</span>
+        <button type="button" class="btn btn-sm" id="lang-toggle">EN / বাংলা</button>
+        <button type="button" class="btn btn-sm" id="theme-toggle">ডার্ক মোড</button>
+        <a href="/" class="btn btn-sm" id="student-app-link">শিক্ষার্থী পোর্টাল</a>
+        <button type="button" class="btn btn-sm hidden" id="admin-logout-btn">লগআউট</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Admin Login -->
+  <main id="admin-login-view" style="min-height:80vh; display:grid; place-items:center; padding:16px;">
+    <section class="card stack-md" style="width:100%; max-width:440px;">
+      <h2 style="margin:0;" id="lbl-admin-login">অ্যাডমিন লগইন</h2>
+      <form id="admin-login-form" class="stack-md">
+        <div class="field">
+          <label for="admin-contact" id="lbl-admin-contact">অ্যাডমিন জিমেইল / মোবাইল</label>
+          <input class="input" id="admin-contact" type="text" required value="admin@firsttakbir.org" />
+        </div>
+        <div class="field">
+          <label for="admin-password" id="lbl-admin-pass">পাসওয়ার্ড</label>
+          <input class="input" id="admin-password" type="password" required value="admin123" />
+        </div>
+        <p class="pill warn hidden" id="admin-login-err"></p>
+        <button type="submit" class="btn btn-primary" id="btn-admin-signin">অ্যাডমিন প্যানেলে প্রবেশ করুন</button>
+        <p class="brand-subtitle">Demo Admin: admin@firsttakbir.org / admin123</p>
+      </form>
+    </section>
+  </main>
+
+  <!-- Admin Workspace -->
+  <main id="admin-app-view" class="container hidden">
+    <nav class="nav-tabs" aria-label="Admin Navigation">
+      <button type="button" class="nav-tab active" data-atab="overview" id="atab-overview">ড্যাশবোর্ড ও ব্যাচসমূহ</button>
+      <button type="button" class="nav-tab" data-atab="students" id="atab-students">শিক্ষার্থী ও চেকলিস্ট</button>
+      <button type="button" class="nav-tab" data-atab="resources" id="atab-resources">পিডিএফ, হাদিস ও কুইজ</button>
+      <button type="button" class="nav-tab" data-atab="qa" id="atab-qa">প্রশ্নোত্তর (স্কলার) ও নোটিশ</button>
+    </nav>
+
+    <!-- TAB 1: Overview & Batch Counts -->
+    <section id="apanel-overview" class="stack-lg">
+      <div class="grid-4" id="summary-cards"></div>
+
+      <div class="grid-2">
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-batches-list">ব্যাচ অনুযায়ী শিক্ষার্থী সংখ্যা</h2>
+          <div class="stack-sm" id="batches-grid"></div>
+        </section>
+
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-create-batch">নতুন ব্যাচ তৈরি করুন</h2>
+          <form id="create-batch-form" class="stack-sm">
+            <div class="field">
+              <label for="new-batch-name" id="lbl-batch-name">ব্যাচের নাম</label>
+              <input class="input" id="new-batch-name" type="text" required placeholder="Batch-04 (সাদিক)" />
+            </div>
+            <div class="field">
+              <label for="new-batch-desc" id="lbl-batch-desc">বিবরণ</label>
+              <input class="input" id="new-batch-desc" type="text" placeholder="আস-সুন্নাহ ৩ মাসের কোর্স" />
+            </div>
+            <button type="submit" class="btn btn-primary" id="btn-add-batch">ব্যাচ যোগ করুন</button>
+          </form>
+          <hr style="border:none; border-top:1px solid var(--border-hairline); width:100%;" />
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-gold" id="btn-db-backup">ডেটাবেজ ব্যাকআপ ডাউনলোড</button>
+            <button type="button" class="btn btn-sm" id="btn-db-optimize">ডেটাবেজ অপ্টিমাইজ</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Teacher / Ustad Mentor Insights -->
+      <div class="grid-2">
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-attention">উস্তাদের নজরদারি: যাদের খোঁজ নেওয়া দরকার</h2>
+          <div class="stack-sm" id="attention-list"></div>
+        </section>
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-recent-reasons">শিক্ষার্থীদের সাম্প্রতিক কারণ ও নোট (রিয়েল-টাইম)</h2>
+          <div class="stack-sm" id="recent-reasons-list"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: Students Directory & Individual Checklist Inspector -->
+    <section id="apanel-students" class="stack-lg hidden">
+      <section class="card stack-md no-print">
+        <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
+          <div class="field" style="min-width:200px; flex:1;">
+            <label for="filter-batch" id="lbl-filter-batch">ব্যাচ ফিল্টার</label>
+            <select class="select" id="filter-batch"></select>
+          </div>
+          <div class="field" style="min-width:220px; flex:2;">
+            <label for="search-student" id="lbl-search-student">নাম, রোল বা নম্বর দিয়ে খুঁজুন</label>
+            <input class="input" id="search-student" type="text" placeholder="নাম / রোল..." />
+          </div>
+          <button type="button" class="btn" id="export-batch-csv-btn">CSV/Excel ডাউনলোড</button>
+          <button type="button" class="btn btn-gold" id="print-admin-btn">প্রিন্ট</button>
+        </div>
+      </section>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;" id="lbl-student-list">শিক্ষার্থীদের তালিকা ও সারসংক্ষেপ</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>নাম / Name</th>
+                <th>রোল / Roll</th>
+                <th>ব্যাচ / Batch</th>
+                <th>যোগাযোগ / Contact</th>
+                <th>তাকবীরে উলা (/২০০)</th>
+                <th>সক্রিয় দিন</th>
+                <th>দৈনিক আমল</th>
+                <th>কুইজ</th>
+                <th>বিস্তারিত</th>
+              </tr>
+            </thead>
+            <tbody id="students-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Individual Student Deep Inspector -->
+      <section id="student-inspector" class="card stack-md hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.15rem;" id="inspector-title"></h2>
+          <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>
+        </div>
+        <div id="inspector-meta" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+
+        <!-- Send Admin Feedback -->
+        <form id="send-feedback-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+          <strong id="lbl-send-fb">শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান</strong>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input class="input" id="fb-message" style="flex:1; min-width:240px;" required placeholder="মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." />
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-send-fb">পাঠান</button>
+          </div>
+        </form>
+
+        <div class="grid-2">
+          <div class="stack-sm">
+            <h3 style="margin:0;">৪০ দিনের First Takbir ও কারণসমূহ (শুধু অ্যাডমিন এডিট করতে পারবেন)</h3>
+            <form id="admin-edit-prayer-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+              <strong>সালাত সংশোধন / আপডেট করুন (Admin Override)</strong>
+              <div class="grid-3">
+                <div class="field">
+                  <label for="adm-p-day">দিন (১–৪০)</label>
+                  <input class="input" id="adm-p-day" type="number" min="1" max="40" value="1" required />
+                </div>
+                <div class="field">
+                  <label for="adm-p-waqt">ওয়াক্ত</label>
+                  <select class="select" id="adm-p-waqt">
+                    <option value="fajr">Fajr / ফজর</option>
+                    <option value="dhuhr">Dhuhr / যোহর</option>
+                    <option value="asr">Asr / আসর</option>
+                    <option value="maghrib">Maghrib / মাগরিব</option>
+                    <option value="isha">Isha / এশা</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="adm-p-status">অবস্থা</label>
+                  <select class="select" id="adm-p-status">
+                    <option value="jamaah_takbir">Takbir-e-Ula (তাকবীরে উলা)</option>
+                    <option value="jamaah_late">In Jama'ah (পরে যুক্ত)</option>
+                    <option value="alone">Alone (একাকী)</option>
+                    <option value="qaza">Qaza (ক্বাযা)</option>
+                    <option value="missed">Missed (পড়া হয়নি)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="adm-p-time">সময়</label>
+                  <input class="input" id="adm-p-time" type="time" />
+                </div>
+                <div class="field">
+                  <label for="adm-p-desc">সংশোধন নোট / কারণ</label>
+                  <input class="input" id="adm-p-desc" type="text" placeholder="অ্যাডমিন কর্তৃক সংশোধিত..." />
+                </div>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-primary btn-sm">সালাত সংরক্ষণ / সংশোধন করুন</button>
+              </div>
+            </form>
+            <div class="table-wrap" id="inspector-prayers"></div>
+          </div>
+          <div class="stack-sm">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <h3 style="margin:0;">৪ মাসের দৈনিক আমল ও কারণসমূহ</h3>
+              <select class="select" id="inspector-month-filter" style="width:auto; min-height:36px;">
+                <option value="all">সব মাস (১–৪)</option>
+                <option value="1">মাস ১</option>
+                <option value="2">মাস ২</option>
+                <option value="3">মাস ৩</option>
+                <option value="4">মাস ৪</option>
+              </select>
+            </div>
+            <div class="table-wrap" id="inspector-checklist"></div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 3: PDF, Hadith & Quiz Manager -->
+    <section id="apanel-resources" class="stack-lg hidden">
+      <div class="grid-2">
+        <!-- Publish PDF or Hadith -->
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-pub-resource">ক্লাস পিডিএফ ও হাদিস আপলোড করুন</h2>
+          <form id="resource-form" class="stack-sm">
+            <div class="field">
+              <label for="res-title-bn">শিরোনাম (বাংলা)</label>
+              <input class="input" id="res-title-bn" type="text" required />
+            </div>
+            <div class="field">
+              <label for="res-title-en">Title (English)</label>
+              <input class="input" id="res-title-en" type="text" />
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="res-type">ধরন</label>
+                <select class="select" id="res-type">
+                  <option value="pdf">Class PDF</option>
+                  <option value="hadith">Hadith / Note</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="res-batch">টার্গেট ব্যাচ</label>
+                <select class="select" id="res-batch"></select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="res-file">PDF ফাইল (ঐচ্ছিক)</label>
+              <input class="input" id="res-file" type="file" accept="application/pdf,.pdf" />
+            </div>
+            <div class="field">
+              <label for="res-content">হাদিস বা ক্লাস নোটের বিস্তারিত</label>
+              <textarea class="textarea" id="res-content"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary" id="btn-pub-res">প্রকাশ করুন (সব শিক্ষার্থী পাবে)</button>
+          </form>
+        </section>
+
+        <!-- Attach 30/50/100 Question Quiz -->
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-add-quiz">পিডিএফ-ভিত্তিক কুইজ যোগ করুন (৩০/৫০/১০০ প্রশ্ন)</h2>
+          <form id="quiz-create-form" class="stack-sm">
+            <div class="field">
+              <label for="quiz-resource-sel">কোন পিডিএফ/হাদিসের ওপর কুইজ?</label>
+              <select class="select" id="quiz-resource-sel" required></select>
+            </div>
+            <div class="field">
+              <label for="quiz-title-bn">কুইজের শিরোনাম</label>
+              <input class="input" id="quiz-title-bn" type="text" required placeholder="পিডিএফ মূল্যায়ন কুইজ" />
+            </div>
+            <div class="field">
+              <label for="quiz-bulk-text">প্রশ্ন তালিকা (প্রতি লাইনে একটি: প্রশ্ন | অপশন১ | অপশন২ | অপশন৩ | অপশন৪ | সঠিক নম্বর ১-৪ | ব্যাখ্যা)</label>
+              <textarea class="textarea" id="quiz-bulk-text" style="min-height:140px;" placeholder="সালাত কত ওয়াক্ত? | ৩ ওয়াক্ত | ৪ ওয়াক্ত | ৫ ওয়াক্ত | ৬ ওয়াক্ত | 3 | প্রতিদিন ৫ ওয়াক্ত ফরজ।"></textarea>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btn-gen-30">৩০টি ডেমো ফরম্যাট বসাও</button>
+              <button type="submit" class="btn btn-primary" id="btn-save-quiz">কুইজ সংরক্ষণ করুন</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="card stack-md">
+        <h2 style="margin:0; font-size:1.1rem;">প্রকাশিত পিডিএফ/হাদিস ও কুইজ ফলাফল</h2>
+        <div class="grid-2">
+          <div class="stack-sm" id="admin-resources-list"></div>
+          <div class="table-wrap" id="admin-quiz-attempts"></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- TAB 4: Q&A Scholar Panel & Notice Board -->
+    <section id="apanel-qa" class="stack-lg hidden">
+      <div class="grid-2">
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;">ব্যাচ নোটিশ প্রকাশ করুন</h2>
+          <form id="notice-form" class="stack-sm">
+            <div class="field">
+              <label for="notice-batch">টার্গেট ব্যাচ</label>
+              <select class="select" id="notice-batch"></select>
+            </div>
+            <div class="field">
+              <label for="notice-title">নোটিশের শিরোনাম</label>
+              <input class="input" id="notice-title" type="text" required />
+            </div>
+            <div class="field">
+              <label for="notice-body">বিস্তারিত</label>
+              <textarea class="textarea" id="notice-body" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">নোটিশ পাঠান</button>
+          </form>
+        </section>
+
+        <section class="card stack-md">
+          <h2 style="margin:0; font-size:1.1rem;">উস্তাদ ও স্কলার প্রশ্নোত্তর প্যানেল</h2>
+          <div class="stack-md" id="admin-qa-list"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="admin-toast"></div>
+  <script src="admin.js"></script>
+</body>
+</html>
