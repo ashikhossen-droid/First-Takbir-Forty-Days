@@ -186,7 +186,7 @@ def main():
 
         st, sts = req(base_url, f"/api/admin/students?batch_id={batch1_id}", token=a_token)
         assert st == 200 and len(sts["students"]) >= 2
-        sid = sts["students"][-1]["id"]
+        sid = next(s["id"] for s in sts["students"] if s["contact"] == "tariqul@gmail.com")
 
         st, detail = req(base_url, f"/api/admin/students/{sid}", token=a_token)
         assert st == 200 and len(detail["prayers"]) == 1 and len(detail["checklist"]) == 1
@@ -266,8 +266,38 @@ def main():
             body={"answer_text": "ইমামের তাকবীরে তাহরিমার সাথে শুরু করলে পূর্ণ তাকবীরে উলা পাওয়া যায়।", "scholar_verified": True},
         )
         assert st == 200
+        st, duas_res = req(base_url, "/api/duas")
+        assert st == 200 and len(duas_res["duas"]) >= 9
+        st, q114 = req(base_url, "/quran114.js")
+        assert st == 200 and b"QURAN_114_SURAHS" in q114
+
+        st, _ = req(
+            base_url,
+            f"/api/admin/users/{sid}/role",
+            method="POST",
+            token=a_token,
+            body={"role": "scholar"},
+        )
+        assert st == 200
+        st, _ = req(
+            base_url,
+            f"/api/admin/users/{sid}/role",
+            method="POST",
+            token=a_token,
+            body={"role": "student"},
+        )
+        assert st == 200
+
         st, csv_bytes = req(base_url, "/api/admin/export/csv", token=a_token)
         assert st == 200 and b"Tariqul Islam" in csv_bytes
+        st, _ = req(
+            base_url,
+            f"/api/admin/qa/{qa_new['id']}/delete",
+            method="POST",
+            token=a_token,
+            body={},
+        )
+        assert st == 200
 
         print("ALL E2E TESTS PASSED SUCCESSFULLY!")
     finally:

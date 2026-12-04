@@ -118,6 +118,70 @@ textarea {
   display: none !important;
 }
 
+.institute-strip {
+  background: linear-gradient(90deg, var(--p-emerald-700), var(--p-emerald-600));
+  color: #ffffff;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+}
+
+.institute-strip-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.section-accent-quran { border-top: 4px solid #0f6b4e; }
+.section-accent-dua { border-top: 4px solid #a67822; }
+.section-accent-history { border-top: 4px solid #1d6f8a; }
+.section-accent-zakat {
+  border-top: 4px solid #b54708;
+  background: linear-gradient(180deg, var(--accent-gold-soft), var(--bg-surface) 38%);
+}
+.section-accent-pdf { border-top: 4px solid #2b6cb0; }
+
+.section-badge-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.yesno-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.yesno-btn {
+  min-height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.yesno-btn.active-yes {
+  background: var(--accent-primary);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+
+.yesno-btn.active-no {
+  background: var(--status-danger);
+  border-color: var(--status-danger);
+  color: #ffffff;
+}
+
 /* Header & Navigation */
 .topbar {
   position: sticky;

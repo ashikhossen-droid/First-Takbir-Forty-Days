@@ -717,16 +717,28 @@
         : "";
 
     const cat = getCategoryMeta(item.category);
+    const hasSaved = state.checklistLogs.some(
+      (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.item_id === item.id
+    );
+    const isYes = entry.completed === 1;
+    const isNo = hasSaved && entry.completed === 0;
     stage.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:10px; border-bottom:1px solid var(--border-hairline);">
         <span class="pill gold">${idx + 1} / ${state.checklistItems.length}</span>
-        <span class="pill ${entry.completed ? "success" : ""}" style="gap:6px;">
+        <span class="pill ${isYes ? "success" : isNo ? "danger" : ""}" style="gap:6px;">
           ${cat.svg}
-          <span>${entry.completed ? t("markedDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
+          <span>${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
         </span>
       </div>
-      <h3 style="margin:0; font-size:1.3rem;">${item.id}. ${escapeHtml(title)}</h3>
+      <div style="display:flex; align-items:center; gap:12px;">
+        <div class="cat-icon" style="width:44px; height:44px;" aria-hidden="true">${cat.svg}</div>
+        <h3 style="margin:0; font-size:1.25rem;">${item.id}. ${escapeHtml(title)}</h3>
+      </div>
       ${tasbihHtml}
+      <div class="yesno-group">
+        <button type="button" class="yesno-btn ${isYes ? "active-yes" : ""}" id="slide-yes-btn">✓ ${t("yesLabel")}</button>
+        <button type="button" class="yesno-btn ${isNo ? "active-no" : ""}" id="slide-no-btn">✕ ${t("noLabel")}</button>
+      </div>
       <div class="field">
         <label>${t("notePlaceholder")}</label>
         <textarea class="textarea" id="slide-desc" placeholder="${escapeHtml(t("notePlaceholder"))}">${escapeHtml(entry.description || "")}</textarea>
@@ -736,15 +748,22 @@
           <button type="button" class="btn" id="slide-prev-btn" ${idx === 0 ? "disabled" : ""}>${t("prevSlide")}</button>
           <button type="button" class="btn" id="slide-next-btn" ${idx === state.checklistItems.length - 1 ? "disabled" : ""}>${t("nextSlide")}</button>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn" id="slide-save-note-btn">${t("saveBtn")}</button>
-          <button type="button" class="btn ${entry.completed ? "btn-gold" : "btn-primary"}" id="slide-toggle-done-btn">
-            ${entry.completed ? t("markedDone") : t("markDone")}
-          </button>
-        </div>
+        <button type="button" class="btn btn-primary" id="slide-save-note-btn">${t("saveBtn")}</button>
       </div>
     `;
 
+    let pendingDone = entry.completed ? 1 : 0;
+    $("slide-yes-btn").addEventListener("click", () => {
+      pendingDone = 1;
+      $("slide-yes-btn").classList.add("active-yes");
+      $("slide-no-btn").classList.remove("active-no");
+    });
+    $("slide-no-btn").addEventListener("click", () => {
+      pendingDone = 0;
+      $("slide-no-btn").classList.add("active-no");
+      $("slide-yes-btn").classList.remove("active-yes");
+      $("slide-desc").focus();
+    });
     $("slide-prev-btn").addEventListener("click", () => {
       if (state.currentSlideIdx > 0) {
         state.currentSlideIdx--;
@@ -757,13 +776,10 @@
         renderChecklistSlide();
       }
     });
-    $("slide-save-note-btn").addEventListener("click", () => {
-      saveChecklistItem(item, entry.completed, entry.count_value || 0, $("slide-desc").value);
-    });
-    $("slide-toggle-done-btn").addEventListener("click", async () => {
-      const nextCompleted = entry.completed ? 0 : 1;
-      await saveChecklistItem(item, nextCompleted, entry.count_value || (nextCompleted ? item.target_count : 0), $("slide-desc").value);
-      if (nextCompleted && state.currentSlideIdx < state.checklistItems.length - 1) {
+    $("slide-save-note-btn").addEventListener("click", async () => {
+      const cnt = entry.count_value || (pendingDone ? item.target_count : 0);
+      await saveChecklistItem(item, pendingDone, cnt, $("slide-desc").value);
+      if (state.currentSlideIdx < state.checklistItems.length - 1) {
         state.currentSlideIdx++;
         renderChecklistSlide();
       }
@@ -772,7 +788,7 @@
     if (item.target_count > 1) {
       const updateTasbih = (delta, reset = false) => {
         const nextVal = reset ? 0 : (entry.count_value || 0) + delta;
-        const autoDone = nextVal >= item.target_count ? 1 : entry.completed;
+        const autoDone = nextVal >= item.target_count ? 1 : pendingDone;
         saveChecklistItem(item, autoDone, nextVal, $("slide-desc").value);
       };
       $("slide-tasbih-tap").addEventListener("click", () => updateTasbih(1));
@@ -786,21 +802,28 @@
     grid.innerHTML = state.checklistItems
       .map((item) => {
         const entry = getChecklistEntry(item.id) || { completed: 0, count_value: 0, description: "" };
+        const hasSaved = state.checklistLogs.some(
+          (r) => r.month_number === state.selectedMonth && r.day_of_month === state.selectedDay30 && r.item_id === item.id
+        );
+        const isYes = entry.completed === 1;
+        const isNo = hasSaved && entry.completed === 0;
         const title = state.lang === "bn" ? item.title_bn : item.title_en;
         const cat = getCategoryMeta(item.category);
         return `
-          <article class="square-box ${entry.completed ? "done" : ""}" data-item-id="${item.id}">
+          <article class="square-box ${isYes ? "done" : ""}" data-item-id="${item.id}">
             <div class="stack-sm">
               <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                 <div style="display:flex; align-items:center; gap:8px;">
                   <div class="cat-icon" aria-hidden="true">${cat.svg}</div>
                   <span class="pill">${item.id}</span>
                 </div>
-                <button type="button" class="btn btn-sm ${entry.completed ? "btn-primary" : ""} grid-toggle-btn">
-                  ${entry.completed ? "✓ " + t("markedDone") : t("markDone")}
-                </button>
+                <span class="pill ${isYes ? "success" : isNo ? "danger" : ""}">${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
               </div>
               <div style="font-weight:500;">${escapeHtml(title)}</div>
+              <div class="yesno-group">
+                <button type="button" class="yesno-btn ${isYes ? "active-yes" : ""} grid-yes-btn">✓ ${t("yesLabel")}</button>
+                <button type="button" class="yesno-btn ${isNo ? "active-no" : ""} grid-no-btn">✕ ${t("noLabel")}</button>
+              </div>
               ${
                 item.target_count > 1
                   ? `<div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
@@ -812,7 +835,7 @@
             </div>
             <div style="display:flex; gap:6px;">
               <input type="text" class="input grid-desc" style="min-height:38px; font-size:0.82rem;" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(entry.description || "")}" />
-              <button type="button" class="btn btn-sm grid-save-btn">${t("saveBtn")}</button>
+              <button type="button" class="btn btn-sm btn-primary grid-save-btn">${t("saveBtn")}</button>
             </div>
           </article>
         `;
@@ -823,18 +846,29 @@
       const id = Number(box.dataset.itemId);
       const item = state.checklistItems.find((i) => i.id === id);
       const entry = getChecklistEntry(id) || { completed: 0, count_value: 0, description: "" };
-      box.querySelector(".grid-toggle-btn").addEventListener("click", () => {
-        const nextDone = entry.completed ? 0 : 1;
-        saveChecklistItem(item, nextDone, entry.count_value || (nextDone ? item.target_count : 0), box.querySelector(".grid-desc").value);
+      let pendingDone = entry.completed ? 1 : 0;
+      const yesBtn = box.querySelector(".grid-yes-btn");
+      const noBtn = box.querySelector(".grid-no-btn");
+      yesBtn.addEventListener("click", () => {
+        pendingDone = 1;
+        yesBtn.classList.add("active-yes");
+        noBtn.classList.remove("active-no");
+      });
+      noBtn.addEventListener("click", () => {
+        pendingDone = 0;
+        noBtn.classList.add("active-no");
+        yesBtn.classList.remove("active-yes");
+        box.querySelector(".grid-desc").focus();
       });
       box.querySelector(".grid-save-btn").addEventListener("click", () => {
-        saveChecklistItem(item, entry.completed, entry.count_value || 0, box.querySelector(".grid-desc").value);
+        const cnt = entry.count_value || (pendingDone ? item.target_count : 0);
+        saveChecklistItem(item, pendingDone, cnt, box.querySelector(".grid-desc").value);
       });
       const tenBtn = box.querySelector(".grid-tasbih-ten");
       if (tenBtn) {
         tenBtn.addEventListener("click", () => {
           const nextVal = (entry.count_value || 0) + 10;
-          saveChecklistItem(item, nextVal >= item.target_count ? 1 : entry.completed, nextVal, box.querySelector(".grid-desc").value);
+          saveChecklistItem(item, nextVal >= item.target_count ? 1 : pendingDone, nextVal, box.querySelector(".grid-desc").value);
         });
       }
     });
@@ -947,45 +981,75 @@
 
   const OFFLINE_SURAHS = {
     1: {
-      name_bn: "১. সূরা আল-ফাতিহা (৭ আয়াত)",
-      name_en: "1. Surah Al-Fatihah (7 Ayahs)",
       ayahs: [
-        { ar: "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ", bn: "পরম করুণাময় অতি দয়ালু আল্লাহর নামে শুরু করছি।", en: "In the name of Allah, the Entirely Merciful, the Especially Merciful." },
-        { ar: "اَلْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِيْنَ", bn: "সকল প্রশংসা জগতসমূহের প্রতিপালক আল্লাহর জন্য।", en: "All praise is due to Allah, Lord of the worlds." },
-        { ar: "الرَّحْمٰنِ الرَّحِيْمِ", bn: "যিনি পরম করুণাময়, অতি দয়ালু।", en: "The Entirely Merciful, the Especially Merciful." },
-        { ar: "مَالِكِ يَوْمِ الدِّيْنِ", bn: "বিচার দিনের মালিক।", en: "Sovereign of the Day of Recompense." },
-        { ar: "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِيْنُ", bn: "আমরা একমাত্র তোমারই ইবাদত করি এবং তোমারই কাছে সাহায্য চাই।", en: "It is You we worship and You we ask for help." },
-        { ar: "اِهْدِنَا الصِّرَاطَ الْمُسْتَقِيْمَ", bn: "আমাদেরকে সরল পথ দেখাও।", en: "Guide us to the straight path." },
-        { ar: "صِرَاطَ الَّذِيْنَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوْبِ عَلَيْهِمْ وَلَا الضَّالِّيْنَ", bn: "তাদের পথ, যাদের তুমি অনুগ্রহ করেছ—যাদের ওপর গজব পড়েনি এবং যারা পথভ্রষ্টও নয়।", en: "The path of those upon whom You have bestowed favor, not of those who have evoked anger or of those who are astray." },
+        { ar: "بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ", tr_bn: "বিসমিল্লাহির রাহমানির রাহীম", bn: "পরম করুণাময় অতি দয়ালু আল্লাহর নামে শুরু করছি।", en: "In the name of Allah, the Entirely Merciful, the Especially Merciful." },
+        { ar: "اَلْحَمْدُ لِلّٰهِ رَبِّ الْعَالَمِيْنَ", tr_bn: "আলহামদু লিল্লাহি রাব্বিল আলামীন", bn: "সকল প্রশংসা জগতসমূহের প্রতিপালক আল্লাহর জন্য।", en: "All praise is due to Allah, Lord of the worlds." },
+        { ar: "الرَّحْمٰنِ الرَّحِيْمِ", tr_bn: "আর-রাহমানির রাহীম", bn: "যিনি পরম করুণাময়, অতি দয়ালু।", en: "The Entirely Merciful, the Especially Merciful." },
+        { ar: "مَالِكِ يَوْمِ الدِّيْنِ", tr_bn: "মালিকি ইয়াওমিদ্দীন", bn: "বিচার দিনের মালিক।", en: "Sovereign of the Day of Recompense." },
+        { ar: "إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِيْنُ", tr_bn: "ইয়্যাকা না'বুদু ওয়া ইয়্যাকা নাসতাঈন", bn: "আমরা একমাত্র তোমারই ইবাদত করি এবং তোমারই কাছে সাহায্য চাই।", en: "It is You we worship and You we ask for help." },
+        { ar: "اِهْدِنَا الصِّرَاطَ الْمُسْتَقِيْمَ", tr_bn: "ইহদিনাস সিরাতাল মুস্তাকীম", bn: "আমাদেরকে সরল পথ দেখাও।", en: "Guide us to the straight path." },
+        { ar: "صِرَاطَ الَّذِيْنَ أَنْعَمْتَ عَلَيْهِمْ غَيْرِ الْمَغْضُوْبِ عَلَيْهِمْ وَلَا الضَّالِّيْنَ", tr_bn: "সিরাতাল্লাযীনা আন'আমতা আলাইহিম গাইরিল মাগদূবি আলাইহিম ওয়ালাদ্দাল্লীন", bn: "তাদের পথ, যাদের তুমি অনুগ্রহ করেছ—যাদের ওপর গজব পড়েনি এবং যারা পথভ্রষ্টও নয়।", en: "The path of those upon whom You have bestowed favor, not of those who have evoked anger or of those who are astray." },
       ],
     },
     112: {
-      name_bn: "১১২. সূরা আল-ইখলাস (৪ আয়াত)",
-      name_en: "112. Surah Al-Ikhlas (4 Ayahs)",
       ayahs: [
-        { ar: "قُلْ هُوَ اللّٰهُ أَحَدٌ", bn: "বলুন, তিনিই আল্লাহ, একক ও অদ্বিতীয়।", en: "Say, He is Allah, who is One." },
-        { ar: "اَللّٰهُ الصَّمَدُ", bn: "আল্লাহ অমুখাপেক্ষী।", en: "Allah, the Eternal Refuge." },
-        { ar: "لَمْ يَلِدْ وَلَمْ يُوْلَدْ", bn: "তিনি কাউকে জন্ম দেননি এবং তাঁকেও জন্ম দেওয়া হয়নি।", en: "He neither begets nor is born." },
-        { ar: "وَلَمْ يَكُنْ لَّهُ كُفُوًا أَحَدٌ", bn: "এবং তাঁর সমতুল্য কেউ নেই।", en: "Nor is there to Him any equivalent." },
+        { ar: "قُلْ هُوَ اللّٰهُ أَحَدٌ", tr_bn: "কুল হুওয়াল্লাহু আহাদ", bn: "বলুন, তিনিই আল্লাহ, একক ও অদ্বিতীয়।", en: "Say, He is Allah, who is One." },
+        { ar: "اَللّٰهُ الصَّمَدُ", tr_bn: "আল্লাহুস সামাদ", bn: "আল্লাহ অমুখাপেক্ষী।", en: "Allah, the Eternal Refuge." },
+        { ar: "لَمْ يَلِدْ وَلَمْ يُوْلَدْ", tr_bn: "লাম ইয়ালিদ ওয়া লাম ইউলাদ", bn: "তিনি কাউকে জন্ম দেননি এবং তাঁকেও জন্ম দেওয়া হয়নি।", en: "He neither begets nor is born." },
+        { ar: "وَلَمْ يَكُنْ لَّهُ كُفُوًا أَحَدٌ", tr_bn: "ওয়া লাম ইয়াকুল লাহু কুফুওয়ান আহাদ", bn: "এবং তাঁর সমতুল্য কেউ নেই।", en: "Nor is there to Him any equivalent." },
       ],
     },
     113: {
-      name_bn: "১১৩. সূরা আল-ফালাক (৫ আয়াত)",
-      name_en: "113. Surah Al-Falaq (5 Ayahs)",
       ayahs: [
-        { ar: "قُلْ أَعُوْذُ بِرَبِّ الْفَلَقِ", bn: "বলুন, আমি আশ্রয় চাই ভোরের রবের নিকট।", en: "Say, I seek refuge in the Lord of daybreak." },
-        { ar: "مِنْ شَرِّ مَا خَلَقَ", bn: "তিনি যা সৃষ্টি করেছেন তার অনিষ্ট থেকে।", en: "From the evil of that which He created." },
+        { ar: "قُلْ أَعُوْذُ بِرَبِّ الْفَلَقِ", tr_bn: "কুল আঊযু বিরাব্বিল ফালাক", bn: "বলুন, আমি আশ্রয় চাই ভোরের রবের নিকট।", en: "Say, I seek refuge in the Lord of daybreak." },
+        { ar: "مِنْ شَرِّ مَا خَلَقَ", tr_bn: "মিন শাররি মা খালাক", bn: "তিনি যা সৃষ্টি করেছেন তার অনিষ্ট থেকে।", en: "From the evil of that which He created." },
       ],
     },
     114: {
-      name_bn: "১১৪. সূরা আন-নাস (৬ আয়াত)",
-      name_en: "114. Surah An-Nas (6 Ayahs)",
       ayahs: [
-        { ar: "قُلْ أَعُوْذُ بِرَبِّ النَّاسِ", bn: "বলুন, আমি আশ্রয় চাই মানুষের রবের নিকট।", en: "Say, I seek refuge in the Lord of mankind." },
-        { ar: "مَلِكِ النَّاسِ • إِلٰهِ النَّاسِ", bn: "মানুষের অধিপতি, মানুষের ইলাহের নিকট।", en: "The Sovereign of mankind, the God of mankind." },
+        { ar: "قُلْ أَعُوْذُ بِرَبِّ النَّاسِ", tr_bn: "কুল আঊযু বিরাব্বিন নাস", bn: "বলুন, আমি আশ্রয় গ্রহণ করছি মানুষের পালনকর্তার নিকট।", en: "Say, I seek refuge in the Lord of mankind." },
+        { ar: "مَلِكِ النَّاسِ • إِلٰهِ النَّاسِ", tr_bn: "মালিকিন নাস, ইলাহিন নাস", bn: "মানুষের অধিপতি, মানুষের ইলাহের নিকট।", en: "The Sovereign of mankind, the God of mankind." },
       ],
     },
   };
+
+  function latinToBanglaPronunciation(txt) {
+    if (!txt) return "";
+    return txt
+      .replace(/th/gi, "ছ")
+      .replace(/dh/gi, "য")
+      .replace(/sh/gi, "শ")
+      .replace(/kh/gi, "খ")
+      .replace(/gh/gi, "গ")
+      .replace(/aa/gi, "আ")
+      .replace(/ee|ii/gi, "ঈ")
+      .replace(/oo|uu/gi, "ঊ")
+      .replace(/['`’‘]/g, "")
+      .replace(/b/gi, "ব")
+      .replace(/c/gi, "ক")
+      .replace(/d/gi, "দ")
+      .replace(/f/gi, "ফ")
+      .replace(/g/gi, "গ")
+      .replace(/h/gi, "হ")
+      .replace(/j/gi, "জ")
+      .replace(/k/gi, "ক")
+      .replace(/l/gi, "ল")
+      .replace(/m/gi, "ম")
+      .replace(/n/gi, "ন")
+      .replace(/p/gi, "প")
+      .replace(/q/gi, "ক্ব")
+      .replace(/r/gi, "র")
+      .replace(/s/gi, "স")
+      .replace(/t/gi, "ত")
+      .replace(/w/gi, "ও")
+      .replace(/y/gi, "ই")
+      .replace(/z/gi, "য")
+      .replace(/a/gi, "া")
+      .replace(/i/gi, "ি")
+      .replace(/u/gi, "ু")
+      .replace(/e/gi, "ে")
+      .replace(/o/gi, "ো");
+  }
 
   async function loadSurahReader(num) {
     const box = $("quran-ayahs-box");
@@ -996,26 +1060,33 @@
           (a, i) => `<div class="card card-sm stack-sm">
             <div style="display:flex; justify-content:space-between;"><span class="pill gold">${num}:${i + 1}</span></div>
             <p class="arabic-text" style="margin:0;">${escapeHtml(a.ar)}</p>
-            <p style="margin:0; color:var(--text-secondary);">${escapeHtml(state.lang === "bn" ? a.bn : a.en)}</p>
+            <p style="margin:0; font-weight:500; color:var(--accent-primary);">উচ্চারণ: ${escapeHtml(a.tr_bn)}</p>
+            <p style="margin:0; color:var(--text-secondary);">অর্থ: ${escapeHtml(state.lang === "bn" ? a.bn : a.en)}</p>
           </div>`
         )
         .join("");
+    } else {
+      box.innerHTML = `<div class="pill">${state.lang === "bn" ? "সূরা লোড হচ্ছে..." : "Loading Surah..."}</div>`;
     }
     if (navigator.onLine) {
       try {
-        const res = await fetch(`https://api.alquran.cloud/v1/surah/${num}/editions/quran-uthmani,bn.bengali,en.sahih`);
+        const res = await fetch(`https://api.alquran.cloud/v1/surah/${num}/editions/quran-uthmani,en.transliteration,bn.bengali,en.sahih`);
         const json = await res.json();
-        if (json.code === 200 && json.data && json.data.length === 3) {
-          const [arEd, bnEd, enEd] = json.data;
+        if (json.code === 200 && json.data && json.data.length === 4) {
+          const [arEd, trEd, bnEd, enEd] = json.data;
           box.innerHTML = arEd.ayahs
-            .slice(0, 30)
-            .map(
-              (a, i) => `<div class="card card-sm stack-sm">
+            .map((a, i) => {
+              const rawTr = trEd.ayahs[i]?.text || "";
+              const trLine = offline && offline.ayahs[i]?.tr_bn
+                ? offline.ayahs[i].tr_bn
+                : `${latinToBanglaPronunciation(rawTr)} (${rawTr})`;
+              return `<div class="card card-sm stack-sm">
                 <span class="pill gold">${num}:${a.numberInSurah}</span>
                 <p class="arabic-text" style="margin:0;">${escapeHtml(a.text)}</p>
-                <p style="margin:0; color:var(--text-secondary);">${escapeHtml(state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""))}</p>
-              </div>`
-            )
+                <p style="margin:0; font-weight:500; color:var(--accent-primary);">${state.lang === "bn" ? "উচ্চারণ:" : "Pronunciation:"} ${escapeHtml(trLine)}</p>
+                <p style="margin:0; color:var(--text-secondary);">${state.lang === "bn" ? "অর্থ:" : "Meaning:"} ${escapeHtml(state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""))}</p>
+              </div>`;
+            })
             .join("");
         }
       } catch (e) {}
@@ -1055,20 +1126,12 @@
   }
 
   function renderLibraryTab() {
-    // Quran Reader select
+    // All 114 Surahs selector
     const sel = $("quran-surah-select");
     if (!sel.options.length) {
-      const surahOpts = [
-        { n: 1, bn: "১. আল-ফাতিহা", en: "1. Al-Fatihah" },
-        { n: 18, bn: "১৮. আল-কাহাফ (জুমুআহ)", en: "18. Al-Kahf (Jumu'ah)" },
-        { n: 36, bn: "৩৬. ইয়াসীন", en: "36. Ya-Sin" },
-        { n: 67, bn: "৬৭. আল-মুলক", en: "67. Al-Mulk" },
-        { n: 112, bn: "১১২. আল-ইখলাস", en: "112. Al-Ikhlas" },
-        { n: 113, bn: "১১৩. আল-ফালাক", en: "113. Al-Falaq" },
-        { n: 114, bn: "১১৪. আন-নাস", en: "114. An-Nas" },
-      ];
-      sel.innerHTML = surahOpts
-        .map((s) => `<option value="${s.n}">${state.lang === "bn" ? s.bn : s.en}</option>`)
+      const list = window.QURAN_114_SURAHS || [[1, "আল-ফাতিহা", "Al-Fatihah", 7]];
+      sel.innerHTML = list
+        .map((s) => `<option value="${s[0]}">${s[0]}. ${state.lang === "bn" ? s[1] : s[2]} (${s[3]})</option>`)
         .join("");
       sel.addEventListener("change", () => loadSurahReader(Number(sel.value)));
     }

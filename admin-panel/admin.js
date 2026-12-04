@@ -193,10 +193,32 @@
         <td>${st.days_logged} / 40</td>
         <td>${st.checklist_done}</td>
         <td>${st.quizzes_taken}</td>
-        <td><button type="button" class="btn btn-sm btn-primary inspect-student-btn" data-sid="${st.id}">${bn ? "চেকলিস্ট দেখুন" : "Inspect"}</button></td>
+        <td>
+          <select class="select role-select" data-uid="${st.id}" style="min-height:34px; padding:4px 8px; width:auto;">
+            <option value="student" ${st.role === "student" ? "selected" : ""}>Student</option>
+            <option value="scholar" ${st.role === "scholar" ? "selected" : ""}>Scholar</option>
+            <option value="admin" ${st.role === "admin" ? "selected" : ""}>Admin</option>
+          </select>
+        </td>
+        <td>${st.role === "student" ? `<button type="button" class="btn btn-sm btn-primary inspect-student-btn" data-sid="${st.id}">${bn ? "চেকলিস্ট দেখুন" : "Inspect"}</button>` : "—"}</td>
       </tr>`
       )
       .join("");
+
+    $("students-tbody").querySelectorAll(".role-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          await api(`/api/admin/users/${sel.dataset.uid}/role`, {
+            method: "POST",
+            body: { role: sel.value },
+          });
+          showToast("রোল আপডেট হয়েছে");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
 
     $("students-tbody").querySelectorAll(".inspect-student-btn").forEach((btn) => {
       btn.addEventListener("click", () => inspectStudent(Number(btn.dataset.sid)));
@@ -326,12 +348,27 @@
               <input type="checkbox" class="qa-scholar-chk" ${q.scholar_verified ? "checked" : ""} />
               <span>Scholar Verified (স্কলার যাচাইকৃত)</span>
             </label>
-            <button type="submit" class="btn btn-sm btn-primary">উত্তর সেভ করুন</button>
+            <div style="display:flex; gap:8px;">
+              <button type="button" class="btn btn-sm qa-delete-btn" data-qid="${q.id}">মুছুন</button>
+              <button type="submit" class="btn btn-sm btn-primary">উত্তর সেভ করুন</button>
+            </div>
           </div>
         </form>
       </article>`
       )
       .join("");
+
+    $("admin-qa-list").querySelectorAll(".qa-delete-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/qa/${btn.dataset.qid}/delete`, { method: "POST", body: {} });
+          showToast("প্রশ্ন মুছে ফেলা হয়েছে");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
 
     $("admin-qa-list").querySelectorAll(".qa-answer-form").forEach((form) => {
       form.addEventListener("submit", async (e) => {
@@ -598,6 +635,28 @@
         await loadAdminData();
       } catch (err) {
         showToast(err.message);
+      }
+    });
+
+    $("notice-template").addEventListener("change", () => {
+      const templates = {
+        takbir: {
+          title: "জামাত ও তাকবীরে উলা রিমাইন্ডার",
+          body: "আসসালামু আলাইকুম প্রিয় শিক্ষার্থীবৃন্দ, আজ থেকেই প্রতিটি সালাতের ৫-১০ মিনিট পূর্বে মসজিদে উপস্থিত হয়ে তাকবীরে উলার সাথে জামাত আদায় নিশ্চিত করুন।",
+        },
+        fasting: {
+          title: "সোম ও বৃহস্পতিবারের সুন্নত সিয়াম স্মারক",
+          body: "আগামীকাল সুন্নত রোজার দিন! সাহরি খেয়ে রোজা রাখার নিয়ত করুন এবং চেকলিস্টে রেকর্ড করুন।",
+        },
+        quiz: {
+          title: "নতুন ক্লাস পিডিএফ ও কুইজ প্রকাশিত হয়েছে",
+          body: "লাইব্রেরি সেকশনে নতুন ক্লাস পিডিএফ ও মূল্যায়ন কুইজ যোগ করা হয়েছে। পড়ে কুইজে অংশ নিয়ে নিজেকে যাচাই করুন।",
+        },
+      };
+      const t = templates[$("notice-template").value];
+      if (t) {
+        $("notice-title").value = t.title;
+        $("notice-body").value = t.body;
       }
     });
 

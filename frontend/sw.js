@@ -1,9 +1,10 @@
-const CACHE_NAME = "first-takbir-v3";
+const CACHE_NAME = "first-takbir-v4";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
   "/styles.css",
   "/i18n.js",
+  "/quran114.js",
   "/app.js",
   "/manifest.json",
   "/icons/icon-192.png",

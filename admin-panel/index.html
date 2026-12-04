@@ -10,6 +10,15 @@
   <link rel="stylesheet" href="admin.css" />
 </head>
 <body>
+  <div style="background:linear-gradient(90deg,#0a523b,#0f6b4e); color:#fff; padding:6px 14px; font-size:0.82rem;" role="banner">
+    <div style="max-width:1240px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+      <div style="display:flex; align-items:center; gap:8px; font-weight:600;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/></svg>
+        <span>আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট</span>
+      </div>
+      <span style="opacity:0.92;">নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি</span>
+    </div>
+  </div>
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
@@ -137,6 +146,7 @@
                 <th>সক্রিয় দিন</th>
                 <th>দৈনিক আমল</th>
                 <th>কুইজ</th>
+                <th>রোল / Role</th>
                 <th>বিস্তারিত</th>
               </tr>
             </thead>
@@ -308,6 +318,15 @@
             <div class="field">
               <label for="notice-batch">টার্গেট ব্যাচ</label>
               <select class="select" id="notice-batch"></select>
+            </div>
+            <div class="field">
+              <label for="notice-template">দ্রুত নোটিশ টেম্পলেট</label>
+              <select class="select" id="notice-template">
+                <option value="">-- কাস্টম নোটিশ লিখুন --</option>
+                <option value="takbir">তাকবীরে উলা ও জামাত রিমাইন্ডার</option>
+                <option value="fasting">সোম ও বৃহস্পতিবার সুন্নত রোজার রিমাইন্ডার</option>
+                <option value="quiz">নতুন পিডিএফ ও কুইজ প্রকাশিত</option>
+              </select>
             </div>
             <div class="field">
               <label for="notice-title">নোটিশের শিরোনাম</label>

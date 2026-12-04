@@ -131,6 +131,50 @@ DUAS_SEED = [
         "রাতে ঘুমানোর সময়",
         "Before Going to Sleep"
     ),
+    (
+        "সকাল-সন্ধ্যার দোয়া: বিসমিল্লাহিল্লাযি লা ইয়াদুররু (৩ বার)",
+        "Morning & Evening Protection Dua (3x)",
+        "morning_evening",
+        "بِسْمِ اللّٰهِ الَّذِيْ لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيْعُ الْعَلِيْمُ",
+        "বিসমিল্লাহিল্লাযী লা ইয়াদুররু মাআসমিহী শাইউন ফিল আরদি ওয়ালা ফিস সামা-ই ওয়াহুয়াস সামীউল আলীম। (৩ বার)",
+        "আল্লাহর নামে (শুরু করছি), যাঁর নামের সাথে আসমান ও জমিনের কোনো কিছুই ক্ষতি করতে পারে না; তিনি সর্বশ্রোতা ও সর্বজ্ঞ। (উৎস: রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ / তিরমিযী ৩৩৮৮)",
+        "In the name of Allah, with whose name nothing on earth or in heaven can cause harm, and He is the All-Hearing, All-Knowing. (3x, Tirmidhi 3388)",
+        "সকাল ও সন্ধ্যায় (৩ বার)",
+        "Morning & Evening (3x)"
+    ),
+    (
+        "সকাল-সন্ধ্যার দোয়া: রাদিতু বিল্লাহি রব্বা (৩ বার)",
+        "Morning & Evening Contentment Dua (3x)",
+        "morning_evening",
+        "رَضِيْتُ بِاللّٰهِ رَبًّا وَبِالْإِسْلَامِ دِيْنًا وَبِمُحَمَّدٍ صَلَّى اللّٰهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا",
+        "রাদীতু বিল্লাহি রব্বাও ওয়াবিল ইসলামি দ্বীনাও ওয়াবি মুহাম্মাদিন (সা.) নাবিয়্যা। (৩ বার)",
+        "আমি আল্লাহকে রব হিসেবে, ইসলামকে দ্বীন হিসেবে এবং মুহাম্মদ (সা.)-কে নবী হিসেবে পেয়ে সন্তুষ্ট। (উৎস: রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ / আবু দাউদ ৫০৭২)",
+        "I am pleased with Allah as my Lord, Islam as my religion, and Muhammad (PBUH) as my Prophet. (3x, Abu Dawud 5072)",
+        "সকাল ও সন্ধ্যায় (৩ বার)",
+        "Morning & Evening (3x)"
+    ),
+    (
+        "সকাল-সন্ধ্যার দোয়া: হাসবিয়াল্লাহু লা ইলাহা ইল্লা হুয়া (৭ বার)",
+        "Morning & Evening Sufficiency Dua (7x)",
+        "morning_evening",
+        "حَسْبِيَ اللّٰهُ لَا إِلٰهَ إِلَّا هُوَ عَلَيْهِ تَوَكَّلْتُ وَهُوَ رَبُّ الْعَرْشِ الْعَظِيْمِ",
+        "হাসবিয়াল্লাহু লা ইলাহা ইল্লা হুয়া আলাইহি তাওয়াক্কালতু ওয়াহুয়া রব্বুল আরশিল আযীম। (৭ বার)",
+        "আমার জন্য আল্লাহই যথেষ্ট, তিনি ব্যতীত কোনো সত্য ইলাহ নেই; তাঁরই ওপর আমি ভরসা করি এবং তিনি মহান আরশের অধিপতি। (উৎস: রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ / আবু দাউদ ৫০৮১)",
+        "Allah is sufficient for me; there is no deity worthy of worship except Him. In Him I put my trust, and He is the Lord of the Mighty Throne. (7x, Abu Dawud 5081)",
+        "সকাল ও সন্ধ্যায় (৭ বার)",
+        "Morning & Evening (7x)"
+    ),
+    (
+        "সন্ধ্যার দোয়া: আউযু বিকালিমাতিল্লাহিত তাম্মাতি (৩ বার)",
+        "Evening Seeking Refuge Dua (3x)",
+        "morning_evening",
+        "أَعُوْذُ بِكَلِمَاتِ اللّٰهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ",
+        "আঊযু বিকালিমাতিল্লাহিত তা-ম্মাতি মিন শাররি মা খালাক। (সন্ধ্যায় ৩ বার)",
+        "আমি আল্লাহর পরিপূর্ণ বাণীসমূহের মাধ্যমে তাঁর সৃষ্ট সকল কিছুর অনিষ্ট থেকে আশ্রয় প্রার্থনা করছি। (উৎস: রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ / মুসলিম ২৭০৯)",
+        "I seek refuge in the perfect words of Allah from the evil of what He has created. (3x in evening, Muslim 2709)",
+        "সন্ধ্যাবেলা (৩ বার)",
+        "Evening (3x)"
+    ),
 ]
 
 HADITH_SEED = [
@@ -417,14 +461,16 @@ def init_db() -> None:
             CHECKLIST_ITEMS_SEED,
         )
 
-    # Seed duas
-    if cur.execute("SELECT COUNT(*) FROM duas").fetchone()[0] == 0:
+    # Seed duas (insert any missing entries by title_bn)
+    existing_duas = {r[0] for r in cur.execute("SELECT title_bn FROM duas").fetchall()}
+    missing_duas = [d for d in DUAS_SEED if d[0] not in existing_duas]
+    if missing_duas:
         cur.executemany(
             """
             INSERT INTO duas (title_bn, title_en, category, arabic_text, transliteration_bn, meaning_bn, meaning_en, when_bn, when_en)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            DUAS_SEED,
+            missing_duas,
         )
 
     # Seed hadiths

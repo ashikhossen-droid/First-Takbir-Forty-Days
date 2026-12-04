@@ -598,7 +598,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 search = qs.get("search", [""])[0].strip().lower()
                 query = """
                     SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
-                           u.contact, u.contact_type, u.start_date, u.created_at,
+                           u.contact, u.contact_type, u.role, u.start_date, u.created_at,
                            COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
                            COALESCE(COUNT(DISTINCT p.day_number), 0) AS days_logged,
                            COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed=1), 0) AS checklist_done,
@@ -606,13 +606,13 @@ class AppHandler(BaseHTTPRequestHandler):
                     FROM users u
                     JOIN batches b ON b.id = u.batch_id
                     LEFT JOIN prayer_logs p ON p.user_id = u.id
-                    WHERE u.role = 'student'
+                    WHERE 1=1
                 """
                 params = []
                 if batch_id and batch_id != "all":
                     query += " AND u.batch_id = ?"
                     params.append(int(batch_id))
-                query += " GROUP BY u.id ORDER BY b.id ASC, u.roll ASC"
+                query += " GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC"
                 rows = [dict(r) for r in conn.execute(query, params).fetchall()]
                 if search:
                     rows = [
@@ -732,7 +732,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 if batch_id != "all":
                     query += " AND u.batch_id = ?"
                     params.append(int(batch_id))
-                query += " GROUP BY u.id ORDER BY b.id ASC, u.roll ASC"
+                query += " GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC"
                 rows = conn.execute(query, params).fetchall()
                 buf = io.StringIO()
                 writer = csv.writer(buf)
@@ -1442,6 +1442,32 @@ class AppHandler(BaseHTTPRequestHandler):
                 )
                 conn.commit()
                 self.send_json(200, {"ok": True, "updated_at": now})
+                return
+
+            if path.startswith("/api/admin/users/") and path.endswith("/role"):
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                uid = int(parts[3])
+                new_role = (data.get("role") or "").strip()
+                if new_role not in ("student", "scholar", "admin"):
+                    self.send_json(400, {"error": "Invalid role"})
+                    return
+                conn.execute("UPDATE users SET role = ? WHERE id = ?", (new_role, uid))
+                conn.commit()
+                self.send_json(200, {"ok": True, "role": new_role})
+                return
+
+            if path.startswith("/api/admin/qa/") and path.endswith("/delete"):
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                qid = int(parts[3])
+                conn.execute("DELETE FROM qa_questions WHERE id = ?", (qid,))
+                conn.commit()
+                self.send_json(200, {"ok": True})
                 return
 
             if path.startswith("/api/admin/qa/") and path.endswith("/answer"):

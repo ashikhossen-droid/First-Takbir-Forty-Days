@@ -19,6 +19,17 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Official Slim Institute Banner -->
+  <div class="institute-strip" role="banner">
+    <div class="institute-strip-inner">
+      <div style="display:flex; align-items:center; gap:8px; font-weight:600;">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/></svg>
+        <span>আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট</span>
+      </div>
+      <span style="opacity:0.92;">নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি</span>
+    </div>
+  </div>
+
   <!-- Top Bar -->
   <header class="topbar">
     <div class="topbar-inner">
@@ -323,27 +334,33 @@
 
     <!-- TAB 3: Contextual Duas (Audio), Qur'an Reader, History, Zakat, Class PDFs, Hadith & Quizzes -->
     <section id="panel-library" class="stack-lg hidden">
-      <section class="card stack-md" id="quran-reader-card">
+      <section class="card stack-md section-accent-quran" id="quran-reader-card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-quran-reader-title">পবিত্র কুরআন তিলাওয়াত ও অনুবাদ</h2>
-          <select class="select" id="quran-surah-select" style="width:auto; min-width:220px;"></select>
+          <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quran-reader-title">পবিত্র কুরআন তিলাওয়াত ও অনুবাদ (১১৪ সূরা)</h2>
+          <select class="select" id="quran-surah-select" style="width:auto; min-width:240px;"></select>
         </div>
         <div class="stack-sm" id="quran-ayahs-box"></div>
       </section>
 
-      <section class="card stack-md">
-        <h2 style="margin:0; font-size:1.1rem;" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, অর্থ ও অডিও)</h2>
+      <section class="card stack-md section-accent-dua">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold);" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, বাংলা উচ্চারণ, অর্থ ও অডিও)</h2>
+          <span class="pill gold">রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ সংকলিত</span>
+        </div>
         <div class="grid-2" id="duas-list"></div>
       </section>
 
       <div class="grid-2">
-        <section class="card stack-md" id="salah-history-card">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-history-title">সালাতের ইতিহাস ও ফযিলত</h2>
+        <section class="card stack-md section-accent-history" id="salah-history-card">
+          <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-history-title">সালাতের ইতিহাস ও ফযিলত</h2>
           <div class="stack-sm" id="salah-history-body"></div>
         </section>
 
-        <section class="card stack-md" id="zakat-card">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-zakat-title">যাকাত ক্যালকুলেটর (২.৫% হিসাব)</h2>
+        <section class="card stack-md section-accent-zakat" id="zakat-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold); color:#ffffff;" id="lbl-zakat-title">যাকাত ক্যালকুলেটর (২.৫% হিসাব)</h2>
+            <span class="pill gold">Nisab &amp; 2.5%</span>
+          </div>
           <div class="grid-2">
             <div class="field"><label>নগদ ও ব্যাংক ব্যালেন্স</label><input class="input zakat-in" id="z-cash" type="number" min="0" value="0" /></div>
             <div class="field"><label>স্বর্ণ ও রৌপ্যের মূল্য</label><input class="input zakat-in" id="z-gold" type="number" min="0" value="0" /></div>
@@ -354,12 +371,14 @@
             <label>বর্তমান নিসাব (সর্বনিম্ন মূল্য, যেমন রৌপ্য/স্বর্ণ অনুমান)</label>
             <input class="input zakat-in" id="z-nisab" type="number" min="0" value="95000" />
           </div>
-          <div class="pill success" id="zakat-result" style="padding:12px; font-size:1rem;"></div>
+          <div id="zakat-visual-box" class="card card-sm stack-sm" style="background:var(--bg-surface); border:1px solid var(--accent-gold);">
+            <div class="pill success" id="zakat-result" style="padding:12px; font-size:1.05rem; font-weight:600;"></div>
+          </div>
         </section>
       </div>
 
-      <section class="card stack-md">
-        <h2 style="margin:0; font-size:1.1rem;" id="lbl-pdfs-section">ক্লাসের পিডিএফ, হাদিস ও নিজেকে যাচাই কুইজ</h2>
+      <section class="card stack-md section-accent-pdf">
+        <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-pdfs-section">ক্লাসের পিডিএফ, হাদিস ও নিজেকে যাচাই কুইজ</h2>
         <div class="stack-md" id="resources-list"></div>
       </section>
 
@@ -440,6 +459,7 @@
   <div class="toast hidden" id="toast-el" role="status"></div>
 
   <script src="i18n.js"></script>
+  <script src="quran114.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
