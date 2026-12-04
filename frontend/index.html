@@ -76,8 +76,12 @@
           <input class="input" id="login-password" type="password" required placeholder="••••••" />
         </div>
         <p class="pill warn hidden" id="login-error"></p>
+        <p class="pill success hidden" id="login-success"></p>
         <button type="submit" class="btn btn-primary" id="btn-login-submit">প্রবেশ করুন</button>
-        <button type="button" class="btn btn-gold btn-sm" id="demo-student-btn">১-ক্লিকে ডেমো শিক্ষার্থী প্যানেল দেখুন</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold btn-sm" id="demo-student-btn">১-ক্লিকে ডেমো শিক্ষার্থী প্যানেল দেখুন</button>
+          <button type="button" class="btn btn-sm" id="show-forgot-btn">পাসওয়ার্ড ভুলে গেছেন?</button>
+        </div>
         <p class="brand-subtitle" id="demo-hint">ডেমো শিক্ষার্থী: 01700000001 / 123456</p>
       </form>
 
@@ -121,6 +125,38 @@
         </div>
         <p class="pill warn hidden" id="reg-error"></p>
         <button type="submit" class="btn btn-primary" id="btn-reg-submit">ভেরিফাই ও নিবন্ধন সম্পন্ন করুন</button>
+      </form>
+
+      <!-- Forgot Password / Reset Form -->
+      <form id="forgot-form" class="stack-md hidden">
+        <strong id="lbl-forgot-title">পাসওয়ার্ড রিসেট (OTP ভেরিফিকেশন)</strong>
+        <div class="field">
+          <label for="forgot-contact" id="lbl-forgot-contact">নিবন্ধিত জিমেইল অথবা মোবাইল নম্বর</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input class="input" id="forgot-contact" type="text" required placeholder="example@gmail.com / 017xxxxxxxx" style="flex:1; min-width:200px;" />
+            <button type="button" class="btn btn-gold btn-sm" id="send-forgot-otp-btn">রিসেট কোড পাঠান</button>
+          </div>
+          <div class="otp-showcase hidden" id="forgot-otp-showcase">
+            <div id="forgot-otp-status-msg" style="font-weight:500;"></div>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;" id="forgot-otp-demo-row">
+              <strong style="font-size:1.3rem; letter-spacing:3px;" id="forgot-otp-demo-code"></strong>
+              <button type="button" class="btn btn-primary btn-sm" id="fill-forgot-otp-btn">কোডটি বসাও</button>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="forgot-otp" id="lbl-forgot-otp">৬-সংখ্যার রিসেট OTP কোড</label>
+          <input class="input" id="forgot-otp" type="text" inputmode="numeric" maxlength="6" required placeholder="৬ সংখ্যার কোড দিন" />
+        </div>
+        <div class="field">
+          <label for="forgot-new-password" id="lbl-forgot-pw">নতুন পাসওয়ার্ড / পিন (কমপক্ষে ৪ অক্ষর)</label>
+          <input class="input" id="forgot-new-password" type="password" required minlength="4" placeholder="••••••" />
+        </div>
+        <p class="pill warn hidden" id="forgot-error"></p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" id="btn-forgot-submit">পাসওয়ার্ড পরিবর্তন করুন</button>
+          <button type="button" class="btn btn-sm" id="back-to-login-btn">লগইনে ফিরে যান</button>
+        </div>
       </form>
     </section>
   </main>

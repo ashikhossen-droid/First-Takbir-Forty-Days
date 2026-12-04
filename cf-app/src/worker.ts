@@ -1127,6 +1127,106 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(200, payload);
 			}
 
+			if (path === "/api/auth/forgot-password/send-otp") {
+				const contact = normalizeContact(asStr(data.contact));
+				const { valid, contactType } = isValidContact(contact);
+				if (!valid) {
+					return jsonResponse(400, {
+						error: "Enter a valid Gmail/email or 10-15 digit mobile number.",
+						error_bn: "সঠিক জিমেইল/ইমেইল অথবা মোবাইল নম্বর (যেমন 017xxxxxxxx) লিখুন।",
+					});
+				}
+				const existing = await db
+					.prepare("SELECT id FROM users WHERE contact = ?")
+					.bind(contact)
+					.first();
+				if (!existing) {
+					return jsonResponse(404, {
+						error: "No account found with this email or mobile number",
+						error_bn: "এই জিমেইল বা মোবাইল নম্বর দিয়ে কোনো নিবন্ধিত অ্যাকাউন্ট পাওয়া যায়নি।",
+					});
+				}
+				const otpCode = randomOtp6();
+				const now = nowBdIso();
+				const expiresAt = addMinutesBdIso(10);
+				await db
+					.prepare(
+						`INSERT INTO otp_verifications (contact, contact_type, otp_code, verified, expires_at, created_at)
+						 VALUES (?, ?, ?, 0, ?, ?)`,
+					)
+					.bind(contact, contactType, otpCode, expiresAt, now)
+					.run();
+
+				let sentReal = false;
+				if (contactType === "gmail") {
+					sentReal = await trySendEmailOtp(env, contact, otpCode);
+				}
+				const payload: Record<string, unknown> = {
+					ok: true,
+					contact,
+					contact_type: contactType,
+					delivery_mode: sentReal ? "smtp" : "local_demo",
+					message_bn: sentReal
+						? "আপনার জিমেইলে পাসওয়ার্ড রিসেট কোড পাঠানো হয়েছে।"
+						: `রিসেট OTP কোড হলো ${otpCode}`,
+					message_en: sentReal
+						? "Password reset code sent to your email."
+						: `Reset OTP code: ${otpCode}`,
+				};
+				if (!sentReal) {
+					payload.demo_otp = otpCode;
+				}
+				return jsonResponse(200, payload);
+			}
+
+			if (path === "/api/auth/forgot-password/reset") {
+				const contact = normalizeContact(asStr(data.contact));
+				const otpCode = asStr(data.otp_code);
+				const newPassword = asStr(data.new_password);
+				if (!contact || !otpCode || newPassword.length < 4) {
+					return jsonResponse(400, {
+						error: "Contact, OTP code, and a new password (min 4 chars) are required",
+						error_bn:
+							"মোবাইল/জিমেইল, ৬-সংখ্যার OTP এবং নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) দেওয়া আবশ্যক।",
+					});
+				}
+				const userRow = await db
+					.prepare("SELECT id FROM users WHERE contact = ?")
+					.bind(contact)
+					.first<{ id: number }>();
+				if (!userRow) {
+					return jsonResponse(404, {
+						error: "Account not found",
+						error_bn: "এই নম্বর/জিমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।",
+					});
+				}
+				const otpRow = await db
+					.prepare(
+						`SELECT * FROM otp_verifications
+						 WHERE contact = ? AND verified = 0
+						 ORDER BY id DESC LIMIT 1`,
+					)
+					.bind(contact)
+					.first<{ id: number; otp_code: string; expires_at: string }>();
+				if (!otpRow || otpRow.otp_code !== otpCode || otpRow.expires_at < nowBdIso()) {
+					return jsonResponse(400, {
+						error: "Invalid or expired verification code",
+						error_bn: "ভেরিফিকেশন কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।",
+					});
+				}
+				const pwHash = await hashPassword(newPassword);
+				await db.batch([
+					db.prepare("UPDATE otp_verifications SET verified = 1 WHERE id = ?").bind(otpRow.id),
+					db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").bind(pwHash, userRow.id),
+					db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userRow.id),
+				]);
+				return jsonResponse(200, {
+					ok: true,
+					message_bn: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে প্রবেশ করুন।",
+					message_en: "Password updated successfully! Sign in with your new password.",
+				});
+			}
+
 			if (path === "/api/auth/register") {
 				const name = asStr(data.name);
 				const roll = asStr(data.roll);
@@ -1917,6 +2017,30 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					return jsonResponse(404, { error: "User not found" });
 				}
 				return jsonResponse(200, { ok: true, role: newRole });
+			}
+
+			if (path.startsWith("/api/admin/users/") && path.endsWith("/reset-password")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const uid = parseIntStrict(parts[3], undefined, "user_id");
+				const newPassword = asStr(data.new_password);
+				if (newPassword.length < 4) {
+					return jsonResponse(400, {
+						error: "Password must be at least 4 characters",
+						error_bn: "নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।",
+					});
+				}
+				const pwHash = await hashPassword(newPassword);
+				const upd = await db
+					.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+					.bind(pwHash, uid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "User not found" });
+				}
+				await db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(uid).run();
+				return jsonResponse(200, { ok: true });
 			}
 
 			if (path.startsWith("/api/admin/qa/") && path.endsWith("/delete")) {

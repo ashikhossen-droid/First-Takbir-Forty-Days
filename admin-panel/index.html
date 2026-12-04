@@ -164,14 +164,23 @@
         </div>
         <div id="inspector-meta" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
 
-        <!-- Send Admin Feedback -->
-        <form id="send-feedback-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
-          <strong id="lbl-send-fb">শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান</strong>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <input class="input" id="fb-message" required placeholder="মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." />
-            <button type="submit" class="btn btn-primary btn-sm" id="btn-send-fb">পাঠান</button>
-          </div>
-        </form>
+        <!-- Send Admin Feedback & Reset Password -->
+        <div class="grid-2">
+          <form id="send-feedback-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+            <strong id="lbl-send-fb">শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান</strong>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input class="input" id="fb-message" required placeholder="মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." style="flex:1; min-width:0;" />
+              <button type="submit" class="btn btn-primary btn-sm" id="btn-send-fb">পাঠান</button>
+            </div>
+          </form>
+          <form id="admin-reset-pass-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+            <strong id="lbl-adm-reset-pw">শিক্ষার্থীর পাসওয়ার্ড রিসেট (অ্যাডমিন)</strong>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input class="input" id="adm-reset-pw" type="text" required minlength="4" placeholder="নতুন পাসওয়ার্ড / পিন (কমপক্ষে ৪ অক্ষর)" style="flex:1; min-width:0;" />
+              <button type="submit" class="btn btn-gold btn-sm" id="btn-adm-reset-pw">পাসওয়ার্ড রিসেট করুন</button>
+            </div>
+          </form>
+        </div>
 
         <div class="grid-2">
           <div class="stack-sm">

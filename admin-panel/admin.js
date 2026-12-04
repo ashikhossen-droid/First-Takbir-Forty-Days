@@ -166,6 +166,9 @@
     $("lbl-send-fb").textContent = bn ? "শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান" : "Send Personal Feedback to Student";
     $("fb-message").placeholder = bn ? "মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." : "MashaAllah! Keep striving for First Takbir...";
     $("btn-send-fb").textContent = bn ? "পাঠান" : "Send";
+    if ($("lbl-adm-reset-pw")) $("lbl-adm-reset-pw").textContent = bn ? "শিক্ষার্থীর পাসওয়ার্ড রিসেট (অ্যাডমিন)" : "Reset Student Password (Admin Only)";
+    if ($("adm-reset-pw")) $("adm-reset-pw").placeholder = bn ? "নতুন পাসওয়ার্ড / পিন (কমপক্ষে ৪ অক্ষর)" : "New password / PIN (min 4 chars)";
+    if ($("btn-adm-reset-pw")) $("btn-adm-reset-pw").textContent = bn ? "পাসওয়ার্ড রিসেট করুন" : "Reset Password";
     $("lbl-inspector-prayers-h").textContent = bn ? "৪০ দিনের First Takbir ও কারণসমূহ (শুধু অ্যাডমিন এডিট করতে পারবেন)" : "40-Day First Takbir & Reasons (Admin Override Only)";
     $("lbl-adm-override-h").textContent = bn ? "সালাত সংশোধন / আপডেট করুন (Admin Override)" : "Update / Override Prayer Entry (Admin Only)";
     $("lbl-adm-p-day").textContent = bn ? "দিন (১–৪০)" : "Day (1–40)";
@@ -823,6 +826,25 @@
         showToast(err.message);
       }
     });
+
+    if ($("admin-reset-pass-form")) {
+      $("admin-reset-pass-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (!state.selectedStudentDetail) return;
+        const sid = state.selectedStudentDetail.student.id;
+        const newPassword = $("adm-reset-pw").value.trim();
+        try {
+          await api(`/api/admin/users/${sid}/reset-password`, {
+            method: "POST",
+            body: { new_password: newPassword },
+          });
+          $("adm-reset-pw").value = "";
+          showToast(bn() ? "পাসওয়ার্ড রিসেট সম্পন্ন হয়েছে" : "Student password reset successfully");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $("admin-edit-prayer-form").addEventListener("submit", async (e) => {
       e.preventDefault();

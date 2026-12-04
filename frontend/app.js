@@ -296,6 +296,16 @@
     $("lbl-login-password").textContent = t("passwordLabel");
     $("btn-login-submit").textContent = t("loginBtn");
     $("demo-student-btn").textContent = t("demoLoginBtn");
+    if ($("show-forgot-btn")) $("show-forgot-btn").textContent = t("forgotLink");
+    if ($("lbl-forgot-title")) $("lbl-forgot-title").textContent = t("forgotTitle");
+    if ($("lbl-forgot-contact")) $("lbl-forgot-contact").textContent = t("forgotContactLabel");
+    if ($("send-forgot-otp-btn")) $("send-forgot-otp-btn").textContent = t("forgotSendOtp");
+    if ($("fill-forgot-otp-btn")) $("fill-forgot-otp-btn").textContent = t("fillOtpBtn");
+    if ($("lbl-forgot-otp")) $("lbl-forgot-otp").textContent = t("forgotOtpLabel");
+    if ($("forgot-otp")) $("forgot-otp").placeholder = t("otpPlaceholder");
+    if ($("lbl-forgot-pw")) $("lbl-forgot-pw").textContent = t("forgotNewPwLabel");
+    if ($("btn-forgot-submit")) $("btn-forgot-submit").textContent = t("forgotSubmit");
+    if ($("back-to-login-btn")) $("back-to-login-btn").textContent = t("backToLogin");
     $("fill-otp-btn").textContent = t("fillOtpBtn");
     $("demo-hint").textContent = t("demoHint");
     $("lbl-motive-title").textContent = t("motiveTitle");
@@ -1875,22 +1885,32 @@
       state.theme = state.theme === "dark" ? "light" : "dark";
       applyTheme();
     });
-    $("show-login-btn").addEventListener("click", () => {
-      $("show-login-btn").classList.add("active");
-      $("show-login-btn").setAttribute("aria-selected", "true");
-      $("show-register-btn").classList.remove("active");
-      $("show-register-btn").setAttribute("aria-selected", "false");
-      $("login-form").classList.remove("hidden");
-      $("register-form").classList.add("hidden");
-    });
-    $("show-register-btn").addEventListener("click", () => {
-      $("show-register-btn").classList.add("active");
-      $("show-register-btn").setAttribute("aria-selected", "true");
-      $("show-login-btn").classList.remove("active");
-      $("show-login-btn").setAttribute("aria-selected", "false");
-      $("register-form").classList.remove("hidden");
-      $("login-form").classList.add("hidden");
-    });
+    const showAuthPanel = (panel) => {
+      $("login-form").classList.toggle("hidden", panel !== "login");
+      $("register-form").classList.toggle("hidden", panel !== "register");
+      if ($("forgot-form")) $("forgot-form").classList.toggle("hidden", panel !== "forgot");
+      const isReg = panel === "register";
+      $("show-login-btn").classList.toggle("active", !isReg);
+      $("show-login-btn").setAttribute("aria-selected", String(!isReg));
+      $("show-register-btn").classList.toggle("active", isReg);
+      $("show-register-btn").setAttribute("aria-selected", String(isReg));
+    };
+    $("show-login-btn").addEventListener("click", () => showAuthPanel("login"));
+    $("show-register-btn").addEventListener("click", () => showAuthPanel("register"));
+    if ($("show-forgot-btn")) {
+      $("show-forgot-btn").addEventListener("click", () => {
+        $("login-error").classList.add("hidden");
+        if ($("login-success")) $("login-success").classList.add("hidden");
+        if ($("forgot-error")) $("forgot-error").classList.add("hidden");
+        if ($("forgot-contact") && $("login-contact").value.trim()) {
+          $("forgot-contact").value = $("login-contact").value.trim();
+        }
+        showAuthPanel("forgot");
+      });
+    }
+    if ($("back-to-login-btn")) {
+      $("back-to-login-btn").addEventListener("click", () => showAuthPanel("login"));
+    }
 
     const saveGoalsFromInputs = () => {
       state.personalGoals = {
@@ -1984,6 +2004,70 @@
         $("reg-error").classList.remove("hidden");
       }
     });
+
+    if ($("send-forgot-otp-btn")) {
+      $("send-forgot-otp-btn").addEventListener("click", async () => {
+        $("forgot-error").classList.add("hidden");
+        $("forgot-otp-showcase").classList.add("hidden");
+        const contact = $("forgot-contact").value.trim();
+        if (!contact) {
+          $("forgot-error").textContent = t("forgotContactLabel");
+          $("forgot-error").classList.remove("hidden");
+          return;
+        }
+        try {
+          const res = await api("/api/auth/forgot-password/send-otp", { method: "POST", body: { contact } });
+          $("forgot-otp-status-msg").textContent = state.lang === "bn" ? res.message_bn : res.message_en;
+          $("forgot-otp-showcase").classList.remove("hidden");
+          if (res.demo_otp) {
+            $("forgot-otp-demo-row").classList.remove("hidden");
+            $("forgot-otp-demo-code").textContent = res.demo_otp;
+          } else {
+            $("forgot-otp-demo-row").classList.add("hidden");
+          }
+        } catch (err) {
+          $("forgot-error").textContent = err.message;
+          $("forgot-error").classList.remove("hidden");
+        }
+      });
+    }
+
+    if ($("fill-forgot-otp-btn")) {
+      $("fill-forgot-otp-btn").addEventListener("click", () => {
+        const code = $("forgot-otp-demo-code").textContent.trim();
+        if (code) $("forgot-otp").value = code;
+      });
+    }
+
+    if ($("forgot-form")) {
+      $("forgot-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("forgot-error").classList.add("hidden");
+        try {
+          const contact = $("forgot-contact").value.trim();
+          const res = await api("/api/auth/forgot-password/reset", {
+            method: "POST",
+            body: {
+              contact,
+              otp_code: $("forgot-otp").value.trim(),
+              new_password: $("forgot-new-password").value.trim(),
+            },
+          });
+          $("forgot-form").reset();
+          $("forgot-otp-showcase").classList.add("hidden");
+          $("login-contact").value = contact;
+          $("login-password").value = "";
+          if ($("login-success")) {
+            $("login-success").textContent = (state.lang === "bn" ? res.message_bn : res.message_en) || t("forgotSuccessFallback");
+            $("login-success").classList.remove("hidden");
+          }
+          showAuthPanel("login");
+        } catch (err) {
+          $("forgot-error").textContent = err.message;
+          $("forgot-error").classList.remove("hidden");
+        }
+      });
+    }
 
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();

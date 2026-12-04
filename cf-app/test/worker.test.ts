@@ -827,5 +827,75 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect(
 			(await apiJson(`/api/admin/qa/${qaId}`, { method: "DELETE", token: scholarToken })).status,
 		).toBe(200);
+
+		// 11. Forgot password OTP reset & Admin password reset
+		expect(
+			(
+				await apiJson("/api/auth/forgot-password/send-otp", {
+					method: "POST",
+					body: { contact: "01999999999" },
+				})
+			).status,
+		).toBe(404);
+		const fOtp = await apiJson("/api/auth/forgot-password/send-otp", {
+			method: "POST",
+			body: { contact: "tariqul@gmail.com" },
+		});
+		expect(fOtp.status).toBe(200);
+		const demoCode = (fOtp.data as { demo_otp?: string }).demo_otp!;
+		expect(demoCode).toBeTruthy();
+
+		expect(
+			(
+				await apiJson("/api/auth/forgot-password/reset", {
+					method: "POST",
+					body: { contact: "tariqul@gmail.com", otp_code: "000000", new_password: "newpass1" },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await apiJson("/api/auth/forgot-password/reset", {
+					method: "POST",
+					body: { contact: "tariqul@gmail.com", otp_code: demoCode, new_password: "newpass1" },
+				})
+			).status,
+		).toBe(200);
+		expect((await apiJson("/api/dashboard/summary", { token: sToken })).status).toBe(401);
+
+		const reLogin = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "tariqul@gmail.com", password: "newpass1" },
+		});
+		expect(reLogin.status).toBe(200);
+		const sToken2 = (reLogin.data as { token: string }).token;
+
+		expect(
+			(
+				await apiJson(`/api/admin/users/${sid}/reset-password`, {
+					method: "POST",
+					token: scholarToken,
+					body: { new_password: "admset99" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson(`/api/admin/users/${sid}/reset-password`, {
+					method: "POST",
+					token: aToken,
+					body: { new_password: "admset99" },
+				})
+			).status,
+		).toBe(200);
+		expect((await apiJson("/api/dashboard/summary", { token: sToken2 })).status).toBe(401);
+		expect(
+			(
+				await apiJson("/api/auth/login", {
+					method: "POST",
+					body: { contact: "tariqul@gmail.com", password: "admset99" },
+				})
+			).status,
+		).toBe(200);
 	});
 });

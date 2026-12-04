@@ -1060,6 +1060,111 @@ class AppHandler(BaseHTTPRequestHandler):
                 self.send_json(200, payload)
                 return
 
+            if path == "/api/auth/forgot-password/send-otp":
+                contact = normalize_contact(as_str(data.get("contact")))
+                valid, contact_type = is_valid_contact(contact)
+                if not valid:
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Enter a valid Gmail/email or 10-15 digit mobile number.",
+                            "error_bn": "সঠিক জিমেইল/ইমেইল অথবা মোবাইল নম্বর (যেমন 017xxxxxxxx) লিখুন।",
+                        },
+                    )
+                    return
+                existing = conn.execute("SELECT id FROM users WHERE contact = ?", (contact,)).fetchone()
+                if not existing:
+                    self.send_json(
+                        404,
+                        {
+                            "error": "No account found with this email or mobile number",
+                            "error_bn": "এই জিমেইল বা মোবাইল নম্বর দিয়ে কোনো নিবন্ধিত অ্যাকাউন্ট পাওয়া যায়নি।",
+                        },
+                    )
+                    return
+                otp_code = f"{secrets.randbelow(900000) + 100000}"
+                now_dt = datetime.now(BD_TZ)
+                now = now_dt.strftime("%Y-%m-%d %H:%M:%S")
+                expires_at = (now_dt + timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+                conn.execute(
+                    """
+                    INSERT INTO otp_verifications (contact, contact_type, otp_code, verified, expires_at, created_at)
+                    VALUES (?, ?, ?, 0, ?, ?)
+                    """,
+                    (contact, contact_type, otp_code, expires_at, now),
+                )
+                conn.commit()
+                sent_real = False
+                if contact_type == "gmail":
+                    sent_real = try_send_email_otp(contact, otp_code)
+                print(f"[{now}] RESET OTP for {contact} ({contact_type}): {otp_code} (smtp_sent={sent_real})")
+                payload = {
+                    "ok": True,
+                    "contact": contact,
+                    "contact_type": contact_type,
+                    "delivery_mode": "smtp" if sent_real else "local_demo",
+                    "message_bn": "আপনার জিমেইলে পাসওয়ার্ড রিসেট কোড পাঠানো হয়েছে।" if sent_real else f"রিসেট OTP কোড হলো {otp_code}",
+                    "message_en": "Password reset code sent to your email." if sent_real else f"Reset OTP code: {otp_code}",
+                }
+                if not sent_real:
+                    payload["demo_otp"] = otp_code
+                self.send_json(200, payload)
+                return
+
+            if path == "/api/auth/forgot-password/reset":
+                contact = normalize_contact(as_str(data.get("contact")))
+                otp_code = as_str(data.get("otp_code"))
+                new_password = as_str(data.get("new_password"))
+                if not contact or not otp_code or len(new_password) < 4:
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Contact, OTP code, and a new password (min 4 chars) are required",
+                            "error_bn": "মোবাইল/জিমেইল, ৬-সংখ্যার OTP এবং নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) দেওয়া আবশ্যক।",
+                        },
+                    )
+                    return
+                user_row = conn.execute("SELECT id FROM users WHERE contact = ?", (contact,)).fetchone()
+                if not user_row:
+                    self.send_json(
+                        404,
+                        {
+                            "error": "Account not found",
+                            "error_bn": "এই নম্বর/জিমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।",
+                        },
+                    )
+                    return
+                otp_row = conn.execute(
+                    """
+                    SELECT * FROM otp_verifications
+                    WHERE contact = ? AND verified = 0
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (contact,),
+                ).fetchone()
+                if not otp_row or otp_row["otp_code"] != otp_code or otp_row["expires_at"] < now_bd_iso():
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Invalid or expired verification code",
+                            "error_bn": "ভেরিফিকেশন কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।",
+                        },
+                    )
+                    return
+                conn.execute("UPDATE otp_verifications SET verified = 1 WHERE id = ?", (otp_row["id"],))
+                conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_password), user_row["id"]))
+                conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_row["id"],))
+                conn.commit()
+                self.send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "message_bn": "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে প্রবেশ করুন।",
+                        "message_en": "Password updated successfully! Sign in with your new password.",
+                    },
+                )
+                return
+
             if path == "/api/auth/register":
                 name = (data.get("name") or "").strip()
                 roll = (data.get("roll") or "").strip()
@@ -1747,6 +1852,31 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 conn.commit()
                 self.send_json(200, {"ok": True, "role": new_role})
+                return
+
+            if path.startswith("/api/admin/users/") and path.endswith("/reset-password"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                uid = parse_int(parts[3], field_name="user_id")
+                new_password = as_str(data.get("new_password"))
+                if len(new_password) < 4:
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Password must be at least 4 characters",
+                            "error_bn": "নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।",
+                        },
+                    )
+                    return
+                cur = conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_password), uid))
+                if cur.rowcount == 0:
+                    self.send_json(404, {"error": "User not found"})
+                    return
+                conn.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+                conn.commit()
+                self.send_json(200, {"ok": True})
                 return
 
             if path.startswith("/api/admin/qa/") and path.endswith("/delete"):

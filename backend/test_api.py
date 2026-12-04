@@ -610,6 +610,36 @@ def main():
             )
             assert st == 200
 
+            # 11. Forgot Password (OTP reset) & Admin Password Reset regression
+            expect_http_error(404, base_url, "/api/auth/forgot-password/send-otp", method="POST", body={"contact": "01999999999"})
+            st, _, f_otp = req(base_url, "/api/auth/forgot-password/send-otp", method="POST", body={"contact": "tariqul@gmail.com"})
+            assert st == 200 and f_otp.get("demo_otp")
+            expect_http_error(
+                400,
+                base_url,
+                "/api/auth/forgot-password/reset",
+                method="POST",
+                body={"contact": "tariqul@gmail.com", "otp_code": "000000", "new_password": "newpass1"},
+            )
+            st, _, _ = req(
+                base_url,
+                "/api/auth/forgot-password/reset",
+                method="POST",
+                body={"contact": "tariqul@gmail.com", "otp_code": f_otp["demo_otp"], "new_password": "newpass1"},
+            )
+            assert st == 200
+            expect_http_error(401, base_url, "/api/me", token=s_token)
+            st, _, relogin = req(base_url, "/api/auth/login", method="POST", body={"contact": "tariqul@gmail.com", "password": "newpass1"})
+            assert st == 200 and relogin.get("token")
+            s_token_2 = relogin["token"]
+
+            expect_http_error(403, base_url, f"/api/admin/users/{sid}/reset-password", method="POST", token=scholar_token, body={"new_password": "admset99"})
+            st, _, _ = req(base_url, f"/api/admin/users/{sid}/reset-password", method="POST", token=a_token, body={"new_password": "admset99"})
+            assert st == 200
+            expect_http_error(401, base_url, "/api/me", token=s_token_2)
+            st, _, relogin2 = req(base_url, "/api/auth/login", method="POST", body={"contact": "tariqul@gmail.com", "password": "admset99"})
+            assert st == 200 and relogin2.get("token")
+
             print("ALL E2E & REGRESSION TESTS PASSED SUCCESSFULLY!")
         finally:
             server.shutdown()
