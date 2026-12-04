@@ -889,13 +889,94 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 			).status,
 		).toBe(200);
 		expect((await apiJson("/api/dashboard/summary", { token: sToken2 })).status).toBe(401);
+		const reLogin2 = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "tariqul@gmail.com", password: "admset99" },
+		});
+		expect(reLogin2.status).toBe(200);
+		const sToken3 = (reLogin2.data as { token: string }).token;
+
+		// 12. Expanded seeds, Profile photo/name/password, Resource batch switch, Student reset & delete
+		const duasRes2 = await apiJson("/api/duas");
+		expect(duasRes2.status).toBe(200);
+		expect((duasRes2.data as { duas: unknown[] }).duas.length).toBeGreaterThanOrEqual(12);
+		const hadithRes2 = await apiJson("/api/hadith-of-the-day");
+		expect(hadithRes2.status).toBe(200);
+		expect((hadithRes2.data as { all: unknown[] }).all.length).toBeGreaterThanOrEqual(8);
+
+		const tinyPng =
+			"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 		expect(
 			(
-				await apiJson("/api/auth/login", {
+				await apiJson("/api/profile", {
 					method: "POST",
-					body: { contact: "tariqul@gmail.com", password: "admset99" },
+					token: sToken3,
+					body: { avatar_url: "javascript:alert(1)" },
+				})
+			).status,
+		).toBe(400);
+		const profUp = await apiJson("/api/profile", {
+			method: "POST",
+			token: sToken3,
+			body: { name: "Tariqul Updated", roll: "B1-999", avatar_url: tinyPng },
+		});
+		expect(profUp.status).toBe(200);
+		expect((profUp.data as { user: { name: string; avatar_url: string } }).user.name).toBe(
+			"Tariqul Updated",
+		);
+		expect((profUp.data as { user: { avatar_url: string } }).user.avatar_url).toBe(tinyPng);
+
+		expect(
+			(
+				await apiJson("/api/profile/password", {
+					method: "POST",
+					token: sToken3,
+					body: { current_password: "wrongpw", new_password: "userpw22" },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await apiJson("/api/profile/password", {
+					method: "POST",
+					token: sToken3,
+					body: { current_password: "admset99", new_password: "userpw22" },
 				})
 			).status,
 		).toBe(200);
+
+		const b3Create = await apiJson("/api/admin/resources", {
+			method: "POST",
+			token: aToken,
+			body: { title_bn: "Salat Batch 3", resource_type: "hadith", batch_id: 3, content_text: "Note" },
+		});
+		expect(b3Create.status).toBe(201);
+		const b3Id = (b3Create.data as { id: number }).id;
+		const sResBefore = await apiJson("/api/resources", { token: sToken3 });
+		expect((sResBefore.data as { resources: Array<{ id: number }> }).resources.some((r) => r.id === b3Id)).toBe(false);
+		expect(
+			(
+				await apiJson(`/api/admin/resources/${b3Id}/batch`, {
+					method: "POST",
+					token: aToken,
+					body: { batch_id: "all" },
+				})
+			).status,
+		).toBe(200);
+		const sResAfter = await apiJson("/api/resources", { token: sToken3 });
+		expect((sResAfter.data as { resources: Array<{ id: number }> }).resources.some((r) => r.id === b3Id)).toBe(true);
+		expect((await apiJson(`/api/admin/resources/${b3Id}`, { method: "DELETE", token: aToken })).status).toBe(200);
+
+		expect(
+			(await apiJson(`/api/admin/students/${sid}/reset-data`, { method: "POST", token: aToken, body: {} }))
+				.status,
+		).toBe(200);
+		const inspAfterReset = await apiJson(`/api/admin/students/${sid}`, { token: aToken });
+		expect(inspAfterReset.status).toBe(200);
+		expect((inspAfterReset.data as { prayers: unknown[] }).prayers.length).toBe(0);
+
+		expect((await apiJson(`/api/admin/students/${sid}`, { method: "DELETE", token: scholarToken })).status).toBe(403);
+		expect((await apiJson(`/api/admin/students/${sid}`, { method: "DELETE", token: aToken })).status).toBe(200);
+		expect((await apiJson(`/api/admin/students/${sid}`, { token: aToken })).status).toBe(404);
 	});
 });

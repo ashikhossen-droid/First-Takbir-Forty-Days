@@ -10,6 +10,8 @@
     lang: localStorage.getItem("ft_admin_lang") || "bn",
     theme: localStorage.getItem("ft_theme") || "light",
     token: localStorage.getItem("ft_admin_token") || "",
+    user: null,
+    pendingAvatarUrl: undefined,
     batches: [],
     summary: {},
     recentReasons: [],
@@ -42,6 +44,53 @@
   function bnToEnDigits(str) {
     const map = { "০": "0", "১": "1", "২": "2", "৩": "3", "৪": "4", "৫": "5", "৬": "6", "৭": "7", "৮": "8", "৯": "9" };
     return String(str || "").replace(/[০-৯]/g, (d) => map[d] || d);
+  }
+
+  function renderAvatarBox(el, avatarUrl, userName) {
+    if (!el) return;
+    if (avatarUrl) {
+      el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="Avatar" style="width:100%; height:100%; object-fit:cover; display:block;" />`;
+    } else {
+      el.textContent = (String(userName || "A").trim().charAt(0).toUpperCase()) || "A";
+    }
+  }
+
+  function renderAdminProfileUI() {
+    if (!state.user) return;
+    const activeAvatar = state.pendingAvatarUrl !== undefined ? state.pendingAvatarUrl : (state.user.avatar_url || "");
+    renderAvatarBox($("adm-topbar-avatar"), state.user.avatar_url || "", state.user.name);
+    if ($("adm-profile-label")) {
+      $("adm-profile-label").textContent = String(state.user.name || "").split(/\s+/)[0] || (state.lang === "bn" ? "প্রোফাইল" : "Profile");
+    }
+    renderAvatarBox($("adm-prof-preview-circle"), activeAvatar, state.user.name);
+    if ($("adm-prof-name") && document.activeElement !== $("adm-prof-name")) {
+      $("adm-prof-name").value = state.user.name || "";
+    }
+    if ($("adm-prof-roll") && document.activeElement !== $("adm-prof-roll")) {
+      $("adm-prof-roll").value = state.user.roll || "";
+    }
+  }
+
+  function resizeAdminImageFileToDataUrl(file, maxDim = 160) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image file"));
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
   }
 
   async function api(path, options = {}) {
@@ -129,6 +178,27 @@
     $("lbl-admin-pass").textContent = bn ? "পাসওয়ার্ড" : "Password";
     $("btn-admin-signin").textContent = bn ? "অ্যাডমিন প্যানেলে প্রবেশ করুন" : "Sign In to Admin Panel";
     if ($("demo-admin-btn")) $("demo-admin-btn").textContent = bn ? "ডেমো অ্যাডমিন লগইন" : "Demo Admin Login";
+    if ($("adm-show-forgot-btn")) $("adm-show-forgot-btn").textContent = bn ? "পাসওয়ার্ড ভুলে গেছেন?" : "Forgot Password?";
+    if ($("lbl-adm-forgot-title")) $("lbl-adm-forgot-title").textContent = bn ? "অ্যাডমিন পাসওয়ার্ড রিসেট (OTP)" : "Admin Password Reset (OTP)";
+    if ($("lbl-adm-forgot-contact")) $("lbl-adm-forgot-contact").textContent = bn ? "অ্যাডমিন জিমেইল বা মোবাইল" : "Admin Gmail or Mobile";
+    if ($("adm-send-forgot-otp-btn")) $("adm-send-forgot-otp-btn").textContent = bn ? "কোড পাঠান" : "Send OTP";
+    if ($("adm-fill-forgot-otp-btn")) $("adm-fill-forgot-otp-btn").textContent = bn ? "কোড বসান" : "Use OTP";
+    if ($("lbl-adm-forgot-otp")) $("lbl-adm-forgot-otp").textContent = bn ? "৬-সংখ্যার রিসেট OTP" : "6-Digit Reset OTP";
+    if ($("lbl-adm-forgot-pw")) $("lbl-adm-forgot-pw").textContent = bn ? "নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "New Password (min 4 chars)";
+    if ($("btn-adm-forgot-submit")) $("btn-adm-forgot-submit").textContent = bn ? "পাসওয়ার্ড আপডেট করুন" : "Update Password";
+    if ($("adm-back-login-btn")) $("adm-back-login-btn").textContent = bn ? "লগইনে ফিরুন" : "Back to Login";
+    if ($("adm-profile-modal-title")) $("adm-profile-modal-title").textContent = bn ? "অ্যাডমিন / স্কলার প্রোফাইল ও পাসওয়ার্ড" : "Admin / Scholar Profile & Password";
+    if ($("lbl-adm-prof-photo")) $("lbl-adm-prof-photo").textContent = bn ? "প্রোফাইল ছবি" : "Profile Photo";
+    if ($("adm-prof-remove-photo-btn")) $("adm-prof-remove-photo-btn").textContent = bn ? "ছবি সরান" : "Remove Photo";
+    if ($("lbl-adm-prof-name")) $("lbl-adm-prof-name").textContent = bn ? "নাম" : "Name";
+    if ($("lbl-adm-prof-roll")) $("lbl-adm-prof-roll").textContent = bn ? "অ্যাডমিন আইডি" : "Admin ID";
+    if ($("btn-adm-prof-save")) $("btn-adm-prof-save").textContent = bn ? "প্রোফাইল সংরক্ষণ" : "Save Profile";
+    if ($("lbl-adm-prof-pw-h")) $("lbl-adm-prof-pw-h").textContent = bn ? "পাসওয়ার্ড পরিবর্তন" : "Change Password";
+    if ($("lbl-adm-prof-cur-pw")) $("lbl-adm-prof-cur-pw").textContent = bn ? "বর্তমান পাসওয়ার্ড" : "Current Password";
+    if ($("lbl-adm-prof-new-pw")) $("lbl-adm-prof-new-pw").textContent = bn ? "নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "New Password (min 4 chars)";
+    if ($("btn-adm-prof-pw-save")) $("btn-adm-prof-pw-save").textContent = bn ? "নতুন পাসওয়ার্ড সংরক্ষণ" : "Update Password";
+    if ($("btn-adm-reset-data")) $("btn-adm-reset-data").textContent = bn ? "ডেটা রিসেট করুন" : "Reset Student Data";
+    if ($("btn-adm-delete-student")) $("btn-adm-delete-student").textContent = bn ? "শিক্ষার্থী মুছুন" : "Delete Student";
 
     $("atab-overview").textContent = bn ? "ড্যাশবোর্ড ও ব্যাচসমূহ" : "Dashboard & Batches";
     $("atab-students").textContent = bn ? "শিক্ষার্থী ও চেকলিস্ট" : "Students & Checklists";
@@ -201,7 +271,9 @@
     $("lbl-quiz-bulk").textContent = bn
       ? "প্রশ্ন তালিকা (প্রতি লাইনে একটি: প্রশ্ন | অপশন১ | অপশন২ | অপশন৩ | অপশন৪ | সঠিক নম্বর ১-৪ | ব্যাখ্যা)"
       : "Questions (One per line: Question | Opt1 | Opt2 | Opt3 | Opt4 | Correct 1-4 | Explanation)";
-    $("btn-gen-30").textContent = bn ? "৩০টি ডেমো ফরম্যাট বসাও" : "Insert 30 Demo Questions";
+    $("btn-gen-30").textContent = bn ? "৩০টি প্রশ্ন তৈরি" : "Generate 30 Qs";
+    if ($("btn-gen-50")) $("btn-gen-50").textContent = bn ? "৫০টি প্রশ্ন তৈরি" : "Generate 50 Qs";
+    if ($("btn-gen-100")) $("btn-gen-100").textContent = bn ? "১০০টি প্রশ্ন তৈরি" : "Generate 100 Qs";
     $("btn-save-quiz").textContent = bn ? "কুইজ সংরক্ষণ করুন" : "Save Quiz";
     $("lbl-published-res").textContent = bn ? "প্রকাশিত পিডিএফ/হাদিস ও কুইজ ফলাফল" : "Published Resources & Quiz Attempts";
 
@@ -263,7 +335,7 @@
     });
 
     // Populate batch dropdowns while preserving current selections
-    const optsAll = `<option value="all">${bn ? "সব ব্যাচ" : "All Batches"}</option>` +
+    const optsAll = `<option value="all">${bn ? "সব ব্যাচ (সকল শিক্ষার্থী)" : "All Batches (Everyone)"}</option>` +
       state.batches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)} (${b.student_count})</option>`).join("");
     [
       { el: $("filter-batch"), def: "all" },
@@ -390,6 +462,9 @@
     if (!data) return;
     const bn = state.lang === "bn";
     const { student, stats, prayers, checklist, extras = [], feedback = [], quiz_attempts = [] } = data;
+    if ($("inspector-avatar")) {
+      renderAvatarBox($("inspector-avatar"), student.avatar_url || "", student.name);
+    }
     $("inspector-title").textContent = `${student.name} — ${student.batch_name} (${bn ? "রোল" : "Roll"}: ${student.roll})`;
     $("inspector-meta").innerHTML = `
       <span class="pill success">${bn ? "তাকবীরে উলা" : "Takbir-e-Ula"}: ${stats.total_takbir}/200</span>
@@ -519,6 +594,7 @@
         <div class="brand-subtitle">${escapeHtml(r.batch_name || (bn ? "সব ব্যাচ" : "All Batches"))} • ${escapeHtml(r.created_at)}</div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           ${r.file_name ? `<button type="button" class="btn btn-sm adm-dl-pdf-btn" data-res-id="${r.id}" data-fname="${escapeHtml(r.file_name)}">${bn ? "PDF খুলুন" : "Open PDF"}</button>` : ""}
+          ${r.batch_id !== null ? `<button type="button" class="btn btn-sm btn-primary adm-set-all-batch-btn" data-res-id="${r.id}">${bn ? "সব ব্যাচে পাঠান" : "Send to All Batches"}</button>` : ""}
           <button type="button" class="btn btn-sm adm-del-res-btn" data-res-id="${r.id}">${bn ? "মুছুন" : "Delete"}</button>
         </div>
       </div>`
@@ -527,6 +603,21 @@
 
     $("admin-resources-list").querySelectorAll(".adm-dl-pdf-btn").forEach((btn) => {
       btn.addEventListener("click", () => downloadAuthenticatedFile(`/api/resources/${btn.dataset.resId}/download`, btn.dataset.fname));
+    });
+
+    $("admin-resources-list").querySelectorAll(".adm-set-all-batch-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/resources/${btn.dataset.resId}/batch`, {
+            method: "POST",
+            body: { batch_id: "all" },
+          });
+          showToast(bn ? "সব ব্যাচের জন্য উন্মুক্ত করা হয়েছে" : "Updated to All Batches");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
     });
 
     $("admin-resources-list").querySelectorAll(".adm-del-res-btn").forEach((btn) => {
@@ -655,13 +746,15 @@
   async function loadAdminData(forceQA = false) {
     const bid = $("filter-batch")?.value || "all";
     const search = ($("search-student")?.value || "").trim();
-    const [ov, st, res, qa, att] = await Promise.all([
+    const [meRes, ov, st, res, qa, att] = await Promise.all([
+      api("/api/me"),
       api("/api/admin/overview"),
       api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
       api("/api/resources"),
       api("/api/qa"),
       api("/api/admin/quiz-attempts"),
     ]);
+    state.user = meRes.user || state.user;
     state.batches = ov.batches || [];
     state.summary = ov.summary || {};
     state.recentReasons = ov.recent_reasons || [];
@@ -675,6 +768,11 @@
     $("admin-app-view").classList.remove("hidden");
     $("admin-logout-btn").classList.remove("hidden");
     $("admin-live-pill").classList.remove("hidden");
+    if ($("adm-profile-open-btn")) {
+      $("adm-profile-open-btn").classList.remove("hidden");
+      $("adm-profile-open-btn").style.display = "inline-flex";
+    }
+    renderAdminProfileUI();
     renderAll(forceQA);
   }
 
@@ -740,12 +838,161 @@
         await api("/api/auth/logout", { method: "POST" });
       } catch (e) {}
       state.token = "";
+      state.user = null;
+      state.pendingAvatarUrl = undefined;
       localStorage.removeItem("ft_admin_token");
       $("admin-login-view").classList.remove("hidden");
       $("admin-app-view").classList.add("hidden");
       $("admin-logout-btn").classList.add("hidden");
       $("admin-live-pill").classList.add("hidden");
+      if ($("adm-profile-open-btn")) {
+        $("adm-profile-open-btn").classList.add("hidden");
+        $("adm-profile-open-btn").style.display = "none";
+      }
+      if ($("adm-profile-modal")) $("adm-profile-modal").classList.add("hidden");
     });
+
+    // Admin Login Forgot Password OTP Flow
+    if ($("adm-show-forgot-btn") && $("admin-forgot-form")) {
+      $("adm-show-forgot-btn").addEventListener("click", () => {
+        $("admin-login-form").classList.add("hidden");
+        $("admin-forgot-form").classList.remove("hidden");
+        $("adm-forgot-err").classList.add("hidden");
+        $("admin-login-ok").classList.add("hidden");
+        if ($("admin-contact").value.trim()) {
+          $("adm-forgot-contact").value = $("admin-contact").value.trim();
+        }
+      });
+      $("adm-back-login-btn").addEventListener("click", () => {
+        $("admin-forgot-form").classList.add("hidden");
+        $("admin-login-form").classList.remove("hidden");
+      });
+      $("adm-send-forgot-otp-btn").addEventListener("click", async () => {
+        $("adm-forgot-err").classList.add("hidden");
+        $("adm-forgot-otp-showcase").classList.add("hidden");
+        const contact = $("adm-forgot-contact").value.trim();
+        if (!contact) {
+          $("adm-forgot-err").textContent = bn() ? "অ্যাডমিন জিমেইল বা মোবাইল লিখুন।" : "Enter admin email or mobile.";
+          $("adm-forgot-err").classList.remove("hidden");
+          return;
+        }
+        try {
+          const res = await api("/api/auth/forgot-password/send-otp", { method: "POST", body: { contact } });
+          $("adm-forgot-otp-status").textContent = bn() ? res.message_bn : res.message_en;
+          $("adm-forgot-otp-showcase").classList.remove("hidden");
+          if (res.demo_otp) {
+            $("adm-forgot-otp-demo-row").classList.remove("hidden");
+            $("adm-forgot-otp-demo-code").textContent = res.demo_otp;
+          } else {
+            $("adm-forgot-otp-demo-row").classList.add("hidden");
+          }
+        } catch (err) {
+          $("adm-forgot-err").textContent = err.message;
+          $("adm-forgot-err").classList.remove("hidden");
+        }
+      });
+      $("adm-fill-forgot-otp-btn").addEventListener("click", () => {
+        const code = $("adm-forgot-otp-demo-code").textContent.trim();
+        if (code) $("adm-forgot-otp").value = code;
+      });
+      $("admin-forgot-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("adm-forgot-err").classList.add("hidden");
+        const contact = $("adm-forgot-contact").value.trim();
+        try {
+          const res = await api("/api/auth/forgot-password/reset", {
+            method: "POST",
+            body: {
+              contact,
+              otp_code: $("adm-forgot-otp").value.trim(),
+              new_password: $("adm-forgot-pw").value,
+            },
+          });
+          $("admin-forgot-form").reset();
+          $("adm-forgot-otp-showcase").classList.add("hidden");
+          $("admin-contact").value = contact;
+          $("admin-password").value = "";
+          $("admin-forgot-form").classList.add("hidden");
+          $("admin-login-form").classList.remove("hidden");
+          $("admin-login-ok").textContent = (bn() ? res.message_bn : res.message_en) || (bn() ? "পাসওয়ার্ড আপডেট হয়েছে!" : "Password updated!");
+          $("admin-login-ok").classList.remove("hidden");
+        } catch (err) {
+          $("adm-forgot-err").textContent = err.message;
+          $("adm-forgot-err").classList.remove("hidden");
+        }
+      });
+    }
+
+    // Admin Profile Modal Flow
+    if ($("adm-profile-open-btn") && $("adm-profile-modal")) {
+      $("adm-profile-open-btn").addEventListener("click", () => {
+        state.pendingAvatarUrl = state.user?.avatar_url || "";
+        renderAdminProfileUI();
+        $("adm-profile-modal").classList.remove("hidden");
+      });
+      $("adm-close-profile-modal").addEventListener("click", () => {
+        state.pendingAvatarUrl = undefined;
+        $("adm-profile-modal").classList.add("hidden");
+      });
+      $("adm-profile-modal").addEventListener("click", (e) => {
+        if (e.target === $("adm-profile-modal")) {
+          state.pendingAvatarUrl = undefined;
+          $("adm-profile-modal").classList.add("hidden");
+        }
+      });
+      $("adm-prof-photo-input").addEventListener("change", async () => {
+        const file = $("adm-prof-photo-input").files && $("adm-prof-photo-input").files[0];
+        if (!file) return;
+        try {
+          state.pendingAvatarUrl = await resizeAdminImageFileToDataUrl(file, 160);
+          renderAvatarBox($("adm-prof-preview-circle"), state.pendingAvatarUrl, state.user?.name);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      $("adm-prof-remove-photo-btn").addEventListener("click", () => {
+        state.pendingAvatarUrl = "";
+        $("adm-prof-photo-input").value = "";
+        renderAvatarBox($("adm-prof-preview-circle"), "", state.user?.name);
+      });
+      $("adm-profile-save-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const body = {
+            name: $("adm-prof-name").value.trim(),
+            roll: $("adm-prof-roll").value.trim(),
+          };
+          if (state.pendingAvatarUrl !== undefined) {
+            body.avatar_url = state.pendingAvatarUrl;
+          }
+          const res = await api("/api/profile", { method: "POST", body });
+          if (res.user) {
+            state.user = res.user;
+            state.pendingAvatarUrl = undefined;
+            renderAdminProfileUI();
+          }
+          showToast(bn() ? "অ্যাডমিন প্রোফাইল সংরক্ষিত হয়েছে" : "Admin profile saved");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      $("adm-profile-password-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/profile/password", {
+            method: "POST",
+            body: {
+              current_password: $("adm-prof-cur-pw").value,
+              new_password: $("adm-prof-new-pw").value,
+            },
+          });
+          $("adm-profile-password-form").reset();
+          showToast(bn() ? "পাসওয়ার্ড পরিবর্তন হয়েছে" : "Password updated");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $("create-batch-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -846,6 +1093,49 @@
       });
     }
 
+    if ($("btn-adm-reset-data")) {
+      $("btn-adm-reset-data").addEventListener("click", async () => {
+        if (!state.selectedStudentDetail) return;
+        const st = state.selectedStudentDetail.student;
+        const ok = window.confirm(
+          bn()
+            ? `${st.name} (রোল: ${st.roll})-এর সকল সালাত, আমল, কুরআন ও কুইজ ডেটা কি শূন্য/রিসেট করতে চান?`
+            : `Reset all prayer, checklist, journal, and quiz data for ${st.name}?`
+        );
+        if (!ok) return;
+        try {
+          await api(`/api/admin/students/${st.id}/reset-data`, { method: "POST", body: {} });
+          showToast(bn() ? "শিক্ষার্থীর ডেটা রিসেট হয়েছে" : "Student data reset");
+          await inspectStudent(st.id);
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    if ($("btn-adm-delete-student")) {
+      $("btn-adm-delete-student").addEventListener("click", async () => {
+        if (!state.selectedStudentDetail) return;
+        const st = state.selectedStudentDetail.student;
+        const ok = window.confirm(
+          bn()
+            ? `${st.name} (রোল: ${st.roll}) অ্যাকাউন্টটি সম্পূর্ণভাবে মুছে ফেলতে চান? এটি আর ফিরিয়ে আনা যাবে না!`
+            : `Permanently delete student account ${st.name}? This cannot be undone!`
+        );
+        if (!ok) return;
+        try {
+          await api(`/api/admin/students/${st.id}`, { method: "DELETE" });
+          $("student-inspector").classList.add("hidden");
+          state.selectedStudentDetail = null;
+          showToast(bn() ? "শিক্ষার্থী অ্যাকাউন্ট মুছে ফেলা হয়েছে" : "Student deleted");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
     $("admin-edit-prayer-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       if (!state.selectedStudentDetail) return;
@@ -894,13 +1184,22 @@
       }
     });
 
-    $("btn-gen-30").addEventListener("click", () => {
-      const lines = [];
-      for (let i = 1; i <= 30; i++) {
-        lines.push(`প্রশ্ন ${i}: ইসলামিক আমল ও তাকবীরে উলা যাচাই প্রশ্ন ${i} | অপশন ক | অপশন খ | অপশন গ | অপশন ঘ | 1 | সহীহ উত্তর হলো অপশন ক।`);
+    const generateQuestionsFor = (count) => {
+      const selId = Number($("quiz-resource-sel").value);
+      const targetRes = state.resources.find((r) => r.id === selId) || null;
+      if (typeof window.buildAutoQuizLines === "function") {
+        $("quiz-bulk-text").value = window.buildAutoQuizLines(count, targetRes);
       }
-      $("quiz-bulk-text").value = lines.join("\n");
-    });
+      if (!$("quiz-title-bn").value.trim() && targetRes) {
+        $("quiz-title-bn").value = bn()
+          ? `${targetRes.title_bn} — মূল্যায়ন কুইজ (${count} প্রশ্ন)`
+          : `${targetRes.title_en || targetRes.title_bn} — Quiz (${count} Qs)`;
+      }
+      showToast(bn() ? `${count}টি প্রশ্ন তৈরি করা হয়েছে। "কুইজ সংরক্ষণ করুন" চাপুন।` : `Generated ${count} questions. Click Save Quiz.`);
+    };
+    $("btn-gen-30").addEventListener("click", () => generateQuestionsFor(30));
+    if ($("btn-gen-50")) $("btn-gen-50").addEventListener("click", () => generateQuestionsFor(50));
+    if ($("btn-gen-100")) $("btn-gen-100").addEventListener("click", () => generateQuestionsFor(100));
 
     $("quiz-create-form").addEventListener("submit", async (e) => {
       e.preventDefault();

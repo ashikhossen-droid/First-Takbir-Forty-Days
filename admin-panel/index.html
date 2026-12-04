@@ -38,6 +38,10 @@
         <button type="button" class="btn btn-sm" id="lang-toggle">EN / বাংলা</button>
         <button type="button" class="btn btn-sm" id="theme-toggle">ডার্ক মোড</button>
         <a href="/" class="btn btn-sm" id="student-app-link">শিক্ষার্থী পোর্টাল</a>
+        <button type="button" class="btn btn-sm hidden" id="adm-profile-open-btn" style="gap:6px; align-items:center;">
+          <span id="adm-topbar-avatar" style="width:24px; height:24px; border-radius:50%; overflow:hidden; display:inline-grid; place-items:center; background:var(--accent-primary); color:#fff; font-size:0.75rem; font-weight:700;"></span>
+          <span id="adm-profile-label">অ্যাডমিন প্রোফাইল</span>
+        </button>
         <button type="button" class="btn btn-sm hidden" id="admin-logout-btn">লগআউট</button>
       </div>
     </div>
@@ -57,8 +61,43 @@
           <input class="input" id="admin-password" type="password" required placeholder="••••••" autocomplete="current-password" />
         </div>
         <p class="pill warn hidden" id="admin-login-err"></p>
+        <p class="pill success hidden" id="admin-login-ok"></p>
         <button type="submit" class="btn btn-primary" id="btn-admin-signin">অ্যাডমিন প্যানেলে প্রবেশ করুন</button>
-        <button type="button" class="btn btn-gold btn-sm" id="demo-admin-btn">ডেমো অ্যাডমিন লগইন</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-gold btn-sm" id="demo-admin-btn">ডেমো অ্যাডমিন লগইন</button>
+          <button type="button" class="btn btn-sm" id="adm-show-forgot-btn">পাসওয়ার্ড ভুলে গেছেন?</button>
+        </div>
+      </form>
+
+      <form id="admin-forgot-form" class="stack-md hidden">
+        <strong id="lbl-adm-forgot-title">অ্যাডমিন পাসওয়ার্ড রিসেট (OTP)</strong>
+        <div class="field">
+          <label for="adm-forgot-contact" id="lbl-adm-forgot-contact">অ্যাডমিন জিমেইল বা মোবাইল</label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input class="input" id="adm-forgot-contact" type="text" required placeholder="admin@firsttakbir.org" style="flex:1; min-width:0;" />
+            <button type="button" class="btn btn-sm" id="adm-send-forgot-otp-btn">কোড পাঠান</button>
+          </div>
+        </div>
+        <div id="adm-forgot-otp-showcase" class="card card-sm hidden" style="background:var(--accent-gold-soft);">
+          <small id="adm-forgot-otp-status"></small>
+          <div id="adm-forgot-otp-demo-row" style="margin-top:6px; display:flex; align-items:center; gap:8px;">
+            <span class="pill gold" id="adm-forgot-otp-demo-code" style="font-size:1rem;"></span>
+            <button type="button" class="btn btn-sm" id="adm-fill-forgot-otp-btn">কোড বসান</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="adm-forgot-otp" id="lbl-adm-forgot-otp">৬-সংখ্যার রিসেট OTP</label>
+          <input class="input" id="adm-forgot-otp" type="text" maxlength="6" required />
+        </div>
+        <div class="field">
+          <label for="adm-forgot-pw" id="lbl-adm-forgot-pw">নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
+          <input class="input" id="adm-forgot-pw" type="password" minlength="4" required />
+        </div>
+        <p class="pill warn hidden" id="adm-forgot-err"></p>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary" id="btn-adm-forgot-submit">পাসওয়ার্ড আপডেট করুন</button>
+          <button type="button" class="btn btn-sm" id="adm-back-login-btn">লগইনে ফিরুন</button>
+        </div>
       </form>
     </section>
   </main>
@@ -159,8 +198,15 @@
       <!-- Individual Student Deep Inspector -->
       <section id="student-inspector" class="card stack-md hidden">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0; font-size:1.15rem;" id="inspector-title"></h2>
-          <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div id="inspector-avatar" style="width:42px; height:42px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--accent-primary); color:#fff; font-weight:700; flex-shrink:0;"></div>
+            <h2 style="margin:0; font-size:1.15rem;" id="inspector-title"></h2>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="btn-adm-reset-data" style="border-color:var(--accent-gold); color:var(--accent-gold);">ডেটা রিসেট করুন</button>
+            <button type="button" class="btn btn-sm" id="btn-adm-delete-student" style="border-color:#b91c1c; color:#b91c1c;">শিক্ষার্থী মুছুন</button>
+            <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>
+          </div>
         </div>
         <div id="inspector-meta" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
 
@@ -328,7 +374,9 @@
               <textarea class="textarea" id="quiz-bulk-text" style="min-height:140px;" placeholder="সালাত কত ওয়াক্ত? | ৩ ওয়াক্ত | ৪ ওয়াক্ত | ৫ ওয়াক্ত | ৬ ওয়াক্ত | 3 | প্রতিদিন ৫ ওয়াক্ত ফরজ।"></textarea>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" id="btn-gen-30">৩০টি ডেমো ফরম্যাট বসাও</button>
+              <button type="button" class="btn btn-sm" id="btn-gen-30">৩০টি প্রশ্ন তৈরি</button>
+              <button type="button" class="btn btn-sm" id="btn-gen-50">৫০টি প্রশ্ন তৈরি</button>
+              <button type="button" class="btn btn-sm" id="btn-gen-100">১০০টি প্রশ্ন তৈরি</button>
               <button type="submit" class="btn btn-primary" id="btn-save-quiz">কুইজ সংরক্ষণ করুন</button>
             </div>
           </form>
@@ -383,7 +431,52 @@
     </section>
   </main>
 
+  <!-- Admin Profile Modal -->
+  <div id="adm-profile-modal" class="hidden" style="position:fixed; inset:0; z-index:95; background:rgba(0,0,0,0.55); display:grid; place-items:center; padding:16px; overflow-y:auto;" role="dialog" aria-modal="true" aria-labelledby="adm-profile-modal-title">
+    <div class="card stack-md" style="max-width:480px; width:100%; max-height:92vh; overflow-y:auto;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0;" id="adm-profile-modal-title">অ্যাডমিন / স্কলার প্রোফাইল ও পাসওয়ার্ড</h3>
+        <button type="button" class="btn btn-sm" id="adm-close-profile-modal" aria-label="Close profile">✕</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+        <div id="adm-prof-preview-circle" style="width:72px; height:72px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--accent-primary); color:#fff; font-size:1.5rem; font-weight:700; border:2px solid var(--border-color); flex-shrink:0;"></div>
+        <div class="stack-sm" style="flex:1; min-width:180px;">
+          <label for="adm-prof-photo-input" id="lbl-adm-prof-photo" style="font-weight:600; font-size:0.9rem;">প্রোফাইল ছবি</label>
+          <input class="input" id="adm-prof-photo-input" type="file" accept="image/png,image/jpeg,image/webp" />
+          <button type="button" class="btn btn-sm" id="adm-prof-remove-photo-btn">ছবি সরান</button>
+        </div>
+      </div>
+      <form id="adm-profile-save-form" class="stack-sm">
+        <div class="grid-2">
+          <div class="field">
+            <label for="adm-prof-name" id="lbl-adm-prof-name">নাম</label>
+            <input class="input" id="adm-prof-name" type="text" required maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="adm-prof-roll" id="lbl-adm-prof-roll">অ্যাডমিন আইডি</label>
+            <input class="input" id="adm-prof-roll" type="text" required maxlength="40" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" id="btn-adm-prof-save">প্রোফাইল সংরক্ষণ</button>
+      </form>
+      <hr style="border:none; border-top:1px solid var(--border-color); width:100%;" />
+      <form id="adm-profile-password-form" class="stack-sm">
+        <strong id="lbl-adm-prof-pw-h">পাসওয়ার্ড পরিবর্তন</strong>
+        <div class="field">
+          <label for="adm-prof-cur-pw" id="lbl-adm-prof-cur-pw">বর্তমান পাসওয়ার্ড</label>
+          <input class="input" id="adm-prof-cur-pw" type="password" required />
+        </div>
+        <div class="field">
+          <label for="adm-prof-new-pw" id="lbl-adm-prof-new-pw">নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
+          <input class="input" id="adm-prof-new-pw" type="password" required minlength="4" />
+        </div>
+        <button type="submit" class="btn btn-gold" id="btn-adm-prof-pw-save">নতুন পাসওয়ার্ড সংরক্ষণ</button>
+      </form>
+    </div>
+  </div>
+
   <div class="toast hidden" id="admin-toast" role="status"></div>
+  <script src="quiz-bank.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

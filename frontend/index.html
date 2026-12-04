@@ -51,7 +51,10 @@
         <button type="button" class="btn btn-sm btn-gold" id="install-app-btn">অ্যাপ ইনস্টল করুন</button>
         <button type="button" class="btn btn-sm" id="lang-toggle" aria-label="Toggle Language">EN / বাংলা</button>
         <button type="button" class="btn btn-sm" id="theme-toggle" aria-label="Toggle Theme">ডার্ক মোড</button>
-        <a href="/admin/" class="btn btn-sm" id="admin-link">অ্যাডমিন প্যানেল</a>
+        <button type="button" class="btn btn-sm hidden" id="profile-open-btn" aria-label="Student Profile" style="gap:6px; align-items:center;">
+          <span id="topbar-avatar-wrap" style="width:24px; height:24px; border-radius:50%; overflow:hidden; display:inline-grid; place-items:center; background:var(--accent-primary); color:#fff; font-size:0.75rem; font-weight:700; flex-shrink:0;"></span>
+          <span id="topbar-profile-label">প্রোফাইল</span>
+        </button>
         <button type="button" class="btn btn-sm hidden" id="logout-btn">লগআউট</button>
       </div>
     </div>
@@ -395,8 +398,48 @@
       </section>
     </section>
 
-    <!-- TAB 3: Contextual Duas (Audio), Qur'an Reader, History, Zakat, Class PDFs, Hadith & Quizzes -->
+    <!-- TAB 3: Teacher Notices, Quizzes, Class PDFs, Hadith Books, Contextual Duas (Audio), Qur'an Reader, History, Zakat -->
     <section id="panel-library" class="stack-lg hidden">
+      <!-- Dedicated Notices Card -->
+      <section class="card stack-md" id="lib-notices-card" style="border-left:4px solid var(--accent-gold);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold-pill);" id="lbl-lib-notices-title">উস্তাদ / অ্যাডমিনের নোটিশ বোর্ড</h2>
+          <button type="button" class="btn btn-sm" id="refresh-library-btn">নতুন নোটিশ ও কুইজ সিঙ্ক করুন</button>
+        </div>
+        <div class="stack-sm" id="lib-notices-list"></div>
+      </section>
+
+      <!-- Dedicated Admin-Published Quizzes & Class PDFs Grid -->
+      <div class="grid-2">
+        <section class="card stack-md section-accent-pdf" id="quizzes-section-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quizzes-section">কুইজ পরীক্ষা (উস্তাদ প্রদত্ত)</h2>
+            <span class="pill success" id="quizzes-count-pill">0</span>
+          </div>
+          <div class="stack-sm" id="quizzes-list"></div>
+        </section>
+
+        <section class="card stack-md section-accent-pdf" id="pdfs-section-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-pdfs-section">শিক্ষকের পিডিএফ ও ক্লাস নোট</h2>
+            <span class="pill gold" id="pdfs-count-pill">0</span>
+          </div>
+          <div class="stack-sm" id="pdfs-list"></div>
+        </section>
+      </div>
+
+      <!-- Active Quiz Runner -->
+      <section class="card stack-md hidden" id="quiz-runner-card"></section>
+
+      <!-- Dedicated Hadith Books & References Section -->
+      <section class="card stack-md" id="hadiths-library-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-hadith-books-title">বিশুদ্ধ হাদিস গ্রন্থ ও সূত্রসমূহ</h2>
+          <span class="pill" id="hadiths-count-pill">0</span>
+        </div>
+        <div class="grid-2" id="hadiths-library-list"></div>
+      </section>
+
       <section class="card stack-md section-accent-quran" id="quran-reader-card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quran-reader-title">পবিত্র কুরআন তিলাওয়াত ও অনুবাদ (১১৪ সূরা)</h2>
@@ -440,13 +483,9 @@
         </section>
       </div>
 
-      <section class="card stack-md section-accent-pdf">
-        <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-pdfs-section">ক্লাসের পিডিএফ, হাদিস ও নিজেকে যাচাই কুইজ</h2>
+      <section class="card stack-md section-accent-pdf hidden" id="legacy-resources-placeholder">
         <div class="stack-md" id="resources-list"></div>
       </section>
-
-      <!-- Active Quiz Runner -->
-      <section class="card stack-md hidden" id="quiz-runner-card"></section>
     </section>
 
     <!-- TAB 4: Feedback, Notices, Q&A Forum, Leaderboard & Settings -->
@@ -516,6 +555,53 @@
         <button type="button" class="btn btn-sm" id="close-install-modal" aria-label="Close install instructions">✕</button>
       </div>
       <p style="margin:0; color:var(--text-secondary);" id="install-modal-body"></p>
+    </div>
+  </div>
+
+  <!-- Student Profile Modal -->
+  <div id="profile-modal" class="hidden" style="position:fixed; inset:0; z-index:95; background:rgba(0,0,0,0.55); display:grid; place-items:center; padding:16px; overflow-y:auto;" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
+    <div class="card stack-md" style="max-width:480px; width:100%; max-height:92vh; overflow-y:auto;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0;" id="profile-modal-title">শিক্ষার্থী প্রোফাইল ও পাসওয়ার্ড</h3>
+        <button type="button" class="btn btn-sm" id="close-profile-modal" aria-label="Close profile">✕</button>
+      </div>
+      <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+        <div id="prof-preview-circle" style="width:72px; height:72px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--accent-primary); color:#fff; font-size:1.5rem; font-weight:700; border:2px solid var(--border-color); flex-shrink:0;"></div>
+        <div class="stack-sm" style="flex:1; min-width:180px;">
+          <label for="prof-photo-input" id="lbl-prof-photo" style="font-weight:600; font-size:0.9rem;">প্রোফাইল ছবি পরিবর্তন</label>
+          <input class="input" id="prof-photo-input" type="file" accept="image/png,image/jpeg,image/webp" />
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="prof-remove-photo-btn">ছবি সরান</button>
+            <span class="pill" id="prof-batch-pill"></span>
+          </div>
+        </div>
+      </div>
+      <form id="profile-save-form" class="stack-sm">
+        <div class="grid-2">
+          <div class="field">
+            <label for="prof-name" id="lbl-prof-name">পূর্ণ নাম</label>
+            <input class="input" id="prof-name" type="text" required maxlength="80" />
+          </div>
+          <div class="field">
+            <label for="prof-roll" id="lbl-prof-roll">রোল / আইডি</label>
+            <input class="input" id="prof-roll" type="text" required maxlength="40" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" id="btn-prof-save">প্রোফাইল সংরক্ষণ করুন</button>
+      </form>
+      <hr style="border:none; border-top:1px solid var(--border-color); width:100%;" />
+      <form id="profile-password-form" class="stack-sm">
+        <strong id="lbl-prof-pw-heading">পাসওয়ার্ড পরিবর্তন</strong>
+        <div class="field">
+          <label for="prof-cur-pw" id="lbl-prof-cur-pw">বর্তমান পাসওয়ার্ড</label>
+          <input class="input" id="prof-cur-pw" type="password" required autocomplete="current-password" />
+        </div>
+        <div class="field">
+          <label for="prof-new-pw" id="lbl-prof-new-pw">নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
+          <input class="input" id="prof-new-pw" type="password" required minlength="4" autocomplete="new-password" />
+        </div>
+        <button type="submit" class="btn btn-gold" id="btn-prof-pw-save">নতুন পাসওয়ার্ড সংরক্ষণ</button>
+      </form>
     </div>
   </div>
 

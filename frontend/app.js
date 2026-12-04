@@ -39,6 +39,8 @@
     extras: [],
     duas: [],
     hadith: null,
+    hadiths: [],
+    pendingAvatarUrl: undefined,
     resources: [],
     notices: [],
     feedback: [],
@@ -120,6 +122,7 @@
         extras: state.extras,
         duas: state.duas,
         hadith: state.hadith,
+        hadiths: state.hadiths,
         resources: state.resources,
         notices: state.notices,
         feedback: state.feedback,
@@ -139,6 +142,7 @@
     state.extras = cached.extras || [];
     state.duas = cached.duas || [];
     state.hadith = cached.hadith || null;
+    state.hadiths = cached.hadiths || (cached.hadith ? [cached.hadith] : []);
     state.resources = cached.resources || [];
     state.notices = cached.notices || [];
     state.feedback = cached.feedback || [];
@@ -154,6 +158,10 @@
     $("app-view").classList.remove("hidden");
     $("mobile-nav").classList.remove("hidden");
     $("logout-btn").classList.remove("hidden");
+    if ($("profile-open-btn")) {
+      $("profile-open-btn").classList.remove("hidden");
+      $("profile-open-btn").style.display = "inline-flex";
+    }
     renderAll();
   }
 
@@ -289,7 +297,20 @@
     $("install-modal-title").textContent = t("installHelpTitle");
     $("install-modal-body").textContent = t("installHelpBody");
     $("logout-btn").textContent = t("logout");
-    $("admin-link").textContent = t("adminLink");
+    if ($("profile-modal-title")) $("profile-modal-title").textContent = t("profileModalTitle");
+    if ($("lbl-prof-photo")) $("lbl-prof-photo").textContent = t("profPhotoLabel");
+    if ($("prof-remove-photo-btn")) $("prof-remove-photo-btn").textContent = t("profRemovePhoto");
+    if ($("lbl-prof-name")) $("lbl-prof-name").textContent = t("profNameLabel");
+    if ($("lbl-prof-roll")) $("lbl-prof-roll").textContent = t("profRollLabel");
+    if ($("btn-prof-save")) $("btn-prof-save").textContent = t("profSaveBtn");
+    if ($("lbl-prof-pw-heading")) $("lbl-prof-pw-heading").textContent = t("profPwHeading");
+    if ($("lbl-prof-cur-pw")) $("lbl-prof-cur-pw").textContent = t("profCurPwLabel");
+    if ($("lbl-prof-new-pw")) $("lbl-prof-new-pw").textContent = t("profNewPwLabel");
+    if ($("btn-prof-pw-save")) $("btn-prof-pw-save").textContent = t("profPwSaveBtn");
+    if ($("lbl-lib-notices-title")) $("lbl-lib-notices-title").textContent = t("libNoticesTitle");
+    if ($("refresh-library-btn")) $("refresh-library-btn").textContent = t("syncLibraryBtn");
+    if ($("lbl-quizzes-section")) $("lbl-quizzes-section").textContent = t("quizzesSectionTitle");
+    if ($("lbl-hadith-books-title")) $("lbl-hadith-books-title").textContent = t("hadithBooksTitle");
     $("show-login-btn").textContent = t("loginTab");
     $("show-register-btn").textContent = t("registerTab");
     $("lbl-login-contact").textContent = t("contactLabel");
@@ -380,7 +401,7 @@
     $("save-extras-btn").textContent = t("saveBtn");
 
     $("lbl-duas-section").textContent = t("duasSection");
-    $("lbl-pdfs-section").textContent = t("pdfsSection");
+    if ($("lbl-pdfs-section")) $("lbl-pdfs-section").textContent = t("pdfsSection");
     $("lbl-feedback-section").textContent = t("feedbackSection");
     $("lbl-leaderboard-section").textContent = t("leaderboardSection");
     $("lbl-qa-section").textContent = t("qaSection");
@@ -1533,6 +1554,85 @@
     calcZakat();
   }
 
+  function renderAvatarInto(el, avatarUrl, userName) {
+    if (!el) return;
+    if (avatarUrl) {
+      el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="Profile" style="width:100%; height:100%; object-fit:cover; display:block;" />`;
+    } else {
+      const ch = String(userName || "S").trim().charAt(0).toUpperCase() || "S";
+      el.textContent = ch;
+    }
+  }
+
+  function renderProfileUI() {
+    if (!state.user) return;
+    const activeAvatar = state.pendingAvatarUrl !== undefined ? state.pendingAvatarUrl : (state.user.avatar_url || "");
+    renderAvatarInto($("topbar-avatar-wrap"), state.user.avatar_url || "", state.user.name);
+    if ($("topbar-profile-label")) {
+      const shortName = String(state.user.name || "").split(/\s+/)[0];
+      $("topbar-profile-label").textContent = shortName || t("profileLabel");
+    }
+    renderAvatarInto($("prof-preview-circle"), activeAvatar, state.user.name);
+    if ($("prof-name") && document.activeElement !== $("prof-name")) {
+      $("prof-name").value = state.user.name || "";
+    }
+    if ($("prof-roll") && document.activeElement !== $("prof-roll")) {
+      $("prof-roll").value = state.user.roll || "";
+    }
+    if ($("prof-batch-pill")) {
+      $("prof-batch-pill").textContent = state.user.batch_name || "";
+    }
+  }
+
+  function resizeImageFileToDataUrl(file, maxDim = 160) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Could not read image"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("Invalid image file"));
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function viewProtectedPdf(resId) {
+    try {
+      const res = await fetch(`${API_BASE}/api/resources/${resId}/download`, {
+        headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error((state.lang === "bn" ? errData.error_bn || errData.error : errData.error) || "Unable to open PDF");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const win = window.open(url, "_blank", "noopener");
+      if (!win) {
+        const a = document.createElement("a");
+        a.href = url;
+        a.target = "_blank";
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
   async function downloadProtectedPdf(resId, fileName) {
     try {
       const res = await fetch(`${API_BASE}/api/resources/${resId}/download`, {
@@ -1594,35 +1694,97 @@
       btn.addEventListener("click", () => speakDua(btn.dataset.arabic));
     });
 
-    // Resources (PDFs + Hadith + Quiz)
-    $("resources-list").innerHTML = state.resources
-      .map((r) => {
-        const pdfLink = r.file_name
-          ? `<button type="button" class="btn btn-sm download-pdf-btn" data-res-id="${r.id}" data-fname="${escapeHtml(r.file_name)}">${t("downloadPdf")}</button>`
-          : "";
-        const quizBtn = r.quiz_id
-          ? `<button type="button" class="btn btn-sm btn-primary start-quiz-btn" data-quiz-id="${r.quiz_id}">${t("startQuiz")} (${r.question_count})</button>`
-          : "";
-        return `
+    // Dedicated Notices Card in Library
+    if ($("lib-notices-list")) {
+      $("lib-notices-list").innerHTML = state.notices.length
+        ? state.notices
+            .map(
+              (n) => `
+          <div class="card card-sm stack-sm" style="background:var(--accent-gold-soft);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <strong>${escapeHtml(state.lang === "bn" ? n.title_bn : n.title_en)}</strong>
+              <small style="color:var(--text-muted);">${escapeHtml(n.created_at)}</small>
+            </div>
+            <p style="margin:0;">${escapeHtml(state.lang === "bn" ? n.body_bn : n.body_en)}</p>
+          </div>`
+            )
+            .join("")
+        : `<p style="margin:0; color:var(--text-muted);">${t("noNoticesMsg")}</p>`;
+    }
+
+    // Dedicated Quizzes Card
+    const quizResources = state.resources.filter((r) => r.quiz_id);
+    if ($("quizzes-count-pill")) $("quizzes-count-pill").textContent = String(quizResources.length);
+    if ($("quizzes-list")) {
+      $("quizzes-list").innerHTML = quizResources.length
+        ? quizResources
+            .map(
+              (r) => `
+          <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong>${escapeHtml(state.lang === "bn" ? (r.quiz_title_bn || r.title_bn) : (r.quiz_title_en || r.title_en))}</strong>
+              <span class="pill success">${r.question_count} ${t("questionsUnit")}</span>
+            </div>
+            <small style="color:var(--text-secondary);">${escapeHtml(state.lang === "bn" ? r.title_bn : r.title_en)}</small>
+            <div>
+              <button type="button" class="btn btn-sm btn-primary start-quiz-btn" data-quiz-id="${r.quiz_id}">${t("startQuiz")} (${r.question_count})</button>
+            </div>
+          </article>`
+            )
+            .join("")
+        : `<p style="margin:0; color:var(--text-muted);">${t("noQuizzesMsg")}</p>`;
+      $("quizzes-list").querySelectorAll(".start-quiz-btn").forEach((btn) => {
+        btn.addEventListener("click", () => startQuiz(Number(btn.dataset.quizId)));
+      });
+    }
+
+    // Dedicated Teacher PDFs & Study Notes Card
+    if ($("pdfs-count-pill")) $("pdfs-count-pill").textContent = String(state.resources.length);
+    if ($("pdfs-list")) {
+      $("pdfs-list").innerHTML = state.resources.length
+        ? state.resources
+            .map((r) => {
+              const viewBtn = r.file_name
+                ? `<button type="button" class="btn btn-sm btn-primary view-pdf-btn" data-res-id="${r.id}">${t("viewPdfBtn")}</button>`
+                : "";
+              const dlBtn = r.file_name
+                ? `<button type="button" class="btn btn-sm download-pdf-btn" data-res-id="${r.id}" data-fname="${escapeHtml(r.file_name)}">${t("downloadPdf")}</button>`
+                : "";
+              return `
           <article class="card card-sm stack-sm">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
               <strong>${escapeHtml(state.lang === "bn" ? r.title_bn : r.title_en)}</strong>
-              <span class="pill">${escapeHtml(r.resource_type.toUpperCase())}</span>
+              <span class="pill">${escapeHtml((r.resource_type || "pdf").toUpperCase())}</span>
             </div>
             ${r.content_text ? `<p style="margin:0; white-space:pre-line; color:var(--text-secondary);">${escapeHtml(r.content_text)}</p>` : ""}
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">${pdfLink}${quizBtn}</div>
-          </article>
-        `;
-      })
-      .join("");
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">${viewBtn}${dlBtn}</div>
+          </article>`;
+            })
+            .join("")
+        : `<p style="margin:0; color:var(--text-muted);">${t("noPdfsMsg")}</p>`;
 
-    $("resources-list").querySelectorAll(".download-pdf-btn").forEach((btn) => {
-      btn.addEventListener("click", () => downloadProtectedPdf(Number(btn.dataset.resId), btn.dataset.fname));
-    });
+      $("pdfs-list").querySelectorAll(".view-pdf-btn").forEach((btn) => {
+        btn.addEventListener("click", () => viewProtectedPdf(Number(btn.dataset.resId)));
+      });
+      $("pdfs-list").querySelectorAll(".download-pdf-btn").forEach((btn) => {
+        btn.addEventListener("click", () => downloadProtectedPdf(Number(btn.dataset.resId), btn.dataset.fname));
+      });
+    }
 
-    $("resources-list").querySelectorAll(".start-quiz-btn").forEach((btn) => {
-      btn.addEventListener("click", () => startQuiz(Number(btn.dataset.quizId)));
-    });
+    // Authentic Hadith Books & References Card
+    if ($("hadiths-count-pill")) $("hadiths-count-pill").textContent = String((state.hadiths || []).length);
+    if ($("hadiths-library-list")) {
+      const hList = state.hadiths && state.hadiths.length ? state.hadiths : (state.hadith ? [state.hadith] : []);
+      $("hadiths-library-list").innerHTML = hList
+        .map(
+          (h) => `
+        <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+          <p style="margin:0; line-height:1.6;">“${escapeHtml(state.lang === "bn" ? h.text_bn : h.text_en)}”</p>
+          <span class="pill gold">${escapeHtml(state.lang === "bn" ? h.source_bn : h.source_en)}</span>
+        </article>`
+        )
+        .join("");
+    }
   }
 
   async function startQuiz(quizId) {
@@ -1791,12 +1953,36 @@
   }
 
   function renderAll() {
+    renderProfileUI();
     renderBanner();
     renderHadith();
     renderTakbirTab();
     renderChecklistTab();
     renderLibraryTab();
     renderCommunityTab();
+  }
+
+  async function refreshLibraryData(showFeedback = false) {
+    if (!state.token || !navigator.onLine) return;
+    try {
+      const [resRes, noticesRes, hadithRes, duasRes, fbRes] = await Promise.all([
+        api("/api/resources"),
+        api("/api/notices"),
+        api("/api/hadith-of-the-day"),
+        api("/api/duas"),
+        api("/api/feedback"),
+      ]);
+      state.resources = resRes.resources || [];
+      state.notices = noticesRes.notices || [];
+      state.hadith = hadithRes.hadith;
+      state.hadiths = hadithRes.all || (hadithRes.hadith ? [hadithRes.hadith] : []);
+      state.duas = duasRes.duas || [];
+      state.feedback = fbRes.feedback || [];
+      saveOfflineCache();
+      renderLibraryTab();
+      renderCommunityTab();
+      if (showFeedback) showToast(t("pdfSavedFallback") || "Synced");
+    } catch (e) {}
   }
 
   async function refreshPrayersOnly() {
@@ -1833,6 +2019,7 @@
     state.extras = exRes.extras || [];
     state.duas = duasRes.duas || [];
     state.hadith = hadithRes.hadith;
+    state.hadiths = hadithRes.all || (hadithRes.hadith ? [hadithRes.hadith] : []);
     state.resources = resRes.resources || [];
     state.notices = noticesRes.notices || [];
     state.feedback = fbRes.feedback || [];
@@ -1850,6 +2037,10 @@
     $("app-view").classList.remove("hidden");
     $("mobile-nav").classList.remove("hidden");
     $("logout-btn").classList.remove("hidden");
+    if ($("profile-open-btn")) {
+      $("profile-open-btn").classList.remove("hidden");
+      $("profile-open-btn").style.display = "inline-flex";
+    }
     renderAll();
   }
 
@@ -1874,6 +2065,9 @@
         }
       });
     });
+    if (tabName === "library" || tabName === "community") {
+      refreshLibraryData(false);
+    }
   }
 
   function bindEvents() {
@@ -2104,13 +2298,95 @@
       } catch (e) {}
       state.token = "";
       state.user = null;
+      state.pendingAvatarUrl = undefined;
       localStorage.removeItem("ft_token");
       localStorage.removeItem("ft_offline_cache");
       $("auth-view").classList.remove("hidden");
       $("app-view").classList.add("hidden");
       $("mobile-nav").classList.add("hidden");
       $("logout-btn").classList.add("hidden");
+      if ($("profile-open-btn")) {
+        $("profile-open-btn").classList.add("hidden");
+        $("profile-open-btn").style.display = "none";
+      }
+      if ($("profile-modal")) $("profile-modal").classList.add("hidden");
     });
+
+    if ($("profile-open-btn") && $("profile-modal")) {
+      $("profile-open-btn").addEventListener("click", () => {
+        state.pendingAvatarUrl = state.user?.avatar_url || "";
+        renderProfileUI();
+        $("profile-modal").classList.remove("hidden");
+      });
+      $("close-profile-modal").addEventListener("click", () => {
+        state.pendingAvatarUrl = undefined;
+        $("profile-modal").classList.add("hidden");
+      });
+      $("profile-modal").addEventListener("click", (e) => {
+        if (e.target === $("profile-modal")) {
+          state.pendingAvatarUrl = undefined;
+          $("profile-modal").classList.add("hidden");
+        }
+      });
+      $("prof-photo-input").addEventListener("change", async () => {
+        const file = $("prof-photo-input").files && $("prof-photo-input").files[0];
+        if (!file) return;
+        try {
+          state.pendingAvatarUrl = await resizeImageFileToDataUrl(file, 160);
+          renderAvatarInto($("prof-preview-circle"), state.pendingAvatarUrl, state.user?.name);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      $("prof-remove-photo-btn").addEventListener("click", () => {
+        state.pendingAvatarUrl = "";
+        $("prof-photo-input").value = "";
+        renderAvatarInto($("prof-preview-circle"), "", state.user?.name);
+      });
+      $("profile-save-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const body = {
+            name: $("prof-name").value.trim(),
+            roll: $("prof-roll").value.trim(),
+          };
+          if (state.pendingAvatarUrl !== undefined) {
+            body.avatar_url = state.pendingAvatarUrl;
+          }
+          const res = await api("/api/profile", { method: "POST", body });
+          if (res.user) {
+            state.user = res.user;
+            state.pendingAvatarUrl = undefined;
+            saveOfflineCache();
+            renderProfileUI();
+            renderBanner();
+          }
+          showToast(t("profSavedMsg"));
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      $("profile-password-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/profile/password", {
+            method: "POST",
+            body: {
+              current_password: $("prof-cur-pw").value,
+              new_password: $("prof-new-pw").value,
+            },
+          });
+          $("profile-password-form").reset();
+          showToast(t("pwUpdatedMsg"));
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    if ($("refresh-library-btn")) {
+      $("refresh-library-btn").addEventListener("click", () => refreshLibraryData(true));
+    }
 
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));

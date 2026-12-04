@@ -190,6 +190,39 @@ DUAS_SEED = [
         "সন্ধ্যাবেলা (৩ বার)",
         "Evening (3x)"
     ),
+    (
+        "ঘুম থেকে জাগার পরের দোয়া",
+        "Dua Upon Waking Up",
+        "sleeping",
+        "اَلْحَمْدُ لِلّٰهِ الَّذِيْ أَحْيَانَا بَعْدَ مَا أَمَاتَنَا وَإِلَيْهِ النُّشُوْرُ",
+        "আলহামদুলিল্লাহিল্লাযী আহইয়ানা বা'দা মা আমাতানা ওয়া ইলাইহিন নুশূর।",
+        "সকল প্রশংসা আল্লাহর জন্য, যিনি আমাদেরকে মৃত্যু (ঘুম) দেওয়ার পর পুনরায় জীবিত করেছেন এবং তাঁরই দিকে আমাদের পুনরুত্থান।",
+        "All praise is for Allah who gave us life after causing us to die (sleep), and to Him is the resurrection.",
+        "সকালে ঘুম থেকে উঠে",
+        "Upon Waking Up"
+    ),
+    (
+        "ঘর থেকে বের হওয়ার দোয়া",
+        "Dua When Leaving Home",
+        "daily",
+        "بِسْمِ اللّٰهِ تَوَكَّلْتُ عَلَى اللّٰهِ لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللّٰهِ",
+        "বিসমিল্লাহি তাওয়াক্কালতু আলাল্লাহি, লা হাওলা ওয়ালা কুওয়াতা ইল্লা বিল্লাহ।",
+        "আল্লাহর নামে (বের হচ্ছি), আল্লাহর উপর ভরসা করলাম; আল্লাহর সাহায্য ছাড়া কোন পাপ থেকে ফিরে আসা ও ভালো কাজ করার সামর্থ্য নেই।",
+        "In the name of Allah, I place my trust in Allah; there is no might and no power except by Allah.",
+        "বাড়ি/ঘর থেকে বের হওয়ার সময়",
+        "When Leaving Home"
+    ),
+    (
+        "রুকু ও সিজদার তাসবিহ শেষে দোয়া (গুনাহ মাফের)",
+        "Dua in Ruku/Sujud for Forgiveness",
+        "salah",
+        "سُبْحَانَكَ اللّٰهُمَّ رَبَّنَا وَبِحَمْدِكَ اللّٰهُمَّ اغْفِرْ لِيْ",
+        "সুবহানাকাল্লাহুম্মা রব্বানা ওয়াবিহামদিকা, আল্লাহুম্মাগফির লী।",
+        "হে আল্লাহ! হে আমাদের রব! তোমার প্রশংসাসহ পবিত্রতা ঘোষণা করছি। হে আল্লাহ! আমাকে ক্ষমা করে দাও। (সহীহ বুখারী ৭৯৪)",
+        "Glory be to You, O Allah, our Lord, and praise be to You. O Allah, forgive me. (Sahih al-Bukhari 794)",
+        "রুকু ও সিজদায়",
+        "During Ruku & Sujud"
+    ),
 ]
 
 HADITH_SEED = [
@@ -216,6 +249,30 @@ HADITH_SEED = [
         "Deeds are presented on Mondays and Thursdays, and I love that my deeds be presented while I am fasting.",
         "সুনানে তিরমিযী ৭৪৭",
         "Jami' at-Tirmidhi 747"
+    ),
+    (
+        "জামাতে সালাত আদায় করা একাকী সালাত আদায়ের চেয়ে ২৭ গুণ বেশি সওয়াব রাখে।",
+        "Prayer in congregation is twenty-seven times more rewarding than a prayer performed individually.",
+        "সহীহ বুখারী ৬৪৫, সহীহ মুসলিম ৬৫০ (কিতাবুল মাসাজিদ)",
+        "Sahih al-Bukhari 645, Sahih Muslim 650"
+    ),
+    (
+        "যে ব্যক্তি পবিত্র অবস্থায় ওজু করে মসজিদে ফরজ সালাত আদায়ের উদ্দেশ্যে হেঁটে যায়, তার প্রতিটি কদমে একটি গুনাহ মাফ হয় এবং একটি মর্যাদা বৃদ্ধি পায়।",
+        "Whoever purifies himself in his house and walks to one of the houses of Allah to fulfill an obligatory prayer, one step erases a sin and the other raises him in degree.",
+        "সহীহ মুসলিম ৬৬৬ (রিয়াদুস সালেহীন ১০৫৪)",
+        "Sahih Muslim 666 (Riyad as-Salihin 1054)"
+    ),
+    (
+        "তোমাদের মধ্যে সর্বোত্তম সেই ব্যক্তি, যে নিজে কুরআন শেখে এবং অন্যকে তা শিক্ষা দেয়।",
+        "The best among you are those who learn the Qur'an and teach it.",
+        "সহীহ বুখারী ৫০২৭ (কিতাবু ফাদায়িলিল কুরআন)",
+        "Sahih al-Bukhari 5027 (Virtues of the Qur'an)"
+    ),
+    (
+        "বান্দা তার রবের সবচেয়ে নিকটবর্তী হয় যখন সে সিজদারত থাকে; কাজেই তোমরা সিজদায় বেশি বেশি দোয়া করো।",
+        "The closest that a servant comes to his Lord is when he is prostrating, so make abundant supplication therein.",
+        "সহীহ মুসলিম ৪৮২, বুলুগুল মারাম",
+        "Sahih Muslim 482, Bulugh al-Maram"
     ),
 ]
 
@@ -247,6 +304,7 @@ def init_db() -> None:
             is_verified INTEGER NOT NULL DEFAULT 1,
             start_date TEXT NOT NULL,
             prayer_times_json TEXT DEFAULT '{}',
+            avatar_url TEXT DEFAULT '',
             created_at TEXT NOT NULL,
             FOREIGN KEY (batch_id) REFERENCES batches(id)
         );
@@ -440,6 +498,8 @@ def init_db() -> None:
     user_cols = {r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
     if "is_verified" not in user_cols:
         cur.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 1")
+    if "avatar_url" not in user_cols:
+        cur.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''")
     prayer_cols = {r[1] for r in cur.execute("PRAGMA table_info(prayer_logs)").fetchall()}
     if "locked" not in prayer_cols:
         cur.execute("ALTER TABLE prayer_logs ADD COLUMN locked INTEGER NOT NULL DEFAULT 1")
@@ -488,11 +548,13 @@ def init_db() -> None:
             missing_duas,
         )
 
-    # Seed hadiths
-    if cur.execute("SELECT COUNT(*) FROM hadiths").fetchone()[0] == 0:
+    # Seed hadiths (insert any missing entries by text_bn)
+    existing_hadiths = {r[0] for r in cur.execute("SELECT text_bn FROM hadiths").fetchall()}
+    missing_hadiths = [h for h in HADITH_SEED if h[0] not in existing_hadiths]
+    if missing_hadiths:
         cur.executemany(
             "INSERT INTO hadiths (text_bn, text_en, source_bn, source_en) VALUES (?, ?, ?, ?)",
-            HADITH_SEED,
+            missing_hadiths,
         )
 
     # Seed default admin & demo scholar & sample student if empty

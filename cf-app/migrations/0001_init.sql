@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users (
     is_verified INTEGER NOT NULL DEFAULT 1,
     start_date TEXT NOT NULL,
     prayer_times_json TEXT DEFAULT '{}',
+    avatar_url TEXT DEFAULT '',
     created_at TEXT NOT NULL,
     FOREIGN KEY (batch_id) REFERENCES batches(id)
 );

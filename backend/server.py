@@ -394,13 +394,14 @@ class AppHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"batches": [dict(r) for r in rows]})
                 return
 
-            if path == "/api/me":
+            if path in ("/api/me", "/api/profile"):
                 user = self.require_user(conn)
                 if not user:
                     return
                 u = dict(user)
                 u.pop("password_hash", None)
                 u["prayer_times"] = json.loads(u.get("prayer_times_json") or "{}")
+                u["avatar_url"] = u.get("avatar_url") or ""
                 self.send_json(200, {"user": u})
                 return
 
@@ -772,7 +773,8 @@ class AppHandler(BaseHTTPRequestHandler):
                     student = conn.execute(
                         """
                         SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
-                               u.contact, u.contact_type, u.start_date, u.created_at
+                               u.contact, u.contact_type, u.start_date, u.created_at,
+                               COALESCE(u.avatar_url, '') AS avatar_url
                         FROM users u
                         JOIN batches b ON b.id = u.batch_id
                         WHERE u.id = ? AND u.role = 'student'
@@ -1284,6 +1286,87 @@ class AppHandler(BaseHTTPRequestHandler):
                     token = auth[7:].strip()
                     conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
                     conn.commit()
+                self.send_json(200, {"ok": True})
+                return
+
+            if path == "/api/profile":
+                user = self.require_user(conn)
+                if not user:
+                    return
+                name = as_str(data.get("name")) or user["name"]
+                roll = as_str(data.get("roll")) or user["roll"]
+                if not name or len(name) > 80:
+                    self.send_json(400, {"error": "Valid name (1-80 chars) required", "error_bn": "সঠিক নাম (১-৮০ অক্ষর) লিখুন।"})
+                    return
+                if not roll or len(roll) > 40:
+                    self.send_json(400, {"error": "Valid roll/ID (1-40 chars) required", "error_bn": "সঠিক রোল/আইডি (১-৪০ অক্ষর) লিখুন।"})
+                    return
+                avatar_url = user["avatar_url"] or ""
+                if "avatar_url" in data:
+                    raw_av = data.get("avatar_url") or ""
+                    if not isinstance(raw_av, str):
+                        self.send_json(400, {"error": "Invalid avatar_url"})
+                        return
+                    raw_av = raw_av.strip()
+                    if raw_av:
+                        allowed_prefixes = (
+                            "data:image/png;base64,",
+                            "data:image/jpeg;base64,",
+                            "data:image/jpg;base64,",
+                            "data:image/webp;base64,",
+                        )
+                        if not raw_av.startswith(allowed_prefixes) or len(raw_av) > 350_000:
+                            self.send_json(
+                                400,
+                                {
+                                    "error": "Profile image must be PNG/JPG/WebP under ~250KB",
+                                    "error_bn": "ছবি PNG/JPG/WebP হতে হবে এবং আকার ২৫০ KB-এর নিচে হতে হবে।",
+                                },
+                            )
+                            return
+                    avatar_url = raw_av
+                conn.execute(
+                    "UPDATE users SET name = ?, roll = ?, avatar_url = ? WHERE id = ?",
+                    (name, roll, avatar_url, user["id"]),
+                )
+                conn.commit()
+                updated = conn.execute(
+                    "SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.id = ?",
+                    (user["id"],),
+                ).fetchone()
+                u_dict = dict(updated)
+                u_dict.pop("password_hash", None)
+                u_dict["prayer_times"] = json.loads(u_dict.get("prayer_times_json") or "{}")
+                u_dict["avatar_url"] = u_dict.get("avatar_url") or ""
+                self.send_json(200, {"ok": True, "user": u_dict})
+                return
+
+            if path == "/api/profile/password":
+                user = self.require_user(conn)
+                if not user:
+                    return
+                current_pw = as_str(data.get("current_password"))
+                new_pw = as_str(data.get("new_password"))
+                if not current_pw or len(new_pw) < 4:
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Current password and new password (min 4 chars) required",
+                            "error_bn": "বর্তমান পাসওয়ার্ড ও নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) লিখুন।",
+                        },
+                    )
+                    return
+                if not verify_password(current_pw, user["password_hash"]):
+                    self.send_json(
+                        400,
+                        {
+                            "error": "Current password is incorrect",
+                            "error_bn": "বর্তমান পাসওয়ার্ড সঠিক নয়।",
+                        },
+                    )
+                    return
+                conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), user["id"]))
+                conn.commit()
                 self.send_json(200, {"ok": True})
                 return
 
@@ -1833,6 +1916,52 @@ class AppHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "got_first_takbir": got_first_takbir, "dua_after": dua_after, "kalima_tasbih": kalima_tasbih, "updated_at": now})
                 return
 
+            if path.startswith("/api/admin/students/") and path.endswith("/reset-data"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                sid = parse_int(parts[3], field_name="student_id")
+                target = conn.execute("SELECT id, role FROM users WHERE id = ?", (sid,)).fetchone()
+                if not target:
+                    self.send_json(404, {"error": "Student not found"})
+                    return
+                if target["role"] == "admin":
+                    self.send_json(400, {"error": "Cannot reset admin data", "error_bn": "অ্যাডমিনের ডেটা রিসেট করা যাবে না।"})
+                    return
+                for tbl, col in (
+                    ("prayer_logs", "user_id"),
+                    ("checklist_logs", "user_id"),
+                    ("daily_extras", "user_id"),
+                    ("quiz_attempts", "user_id"),
+                    ("admin_feedback", "student_id"),
+                    ("qa_questions", "user_id"),
+                ):
+                    conn.execute(f"DELETE FROM {tbl} WHERE {col} = ?", (sid,))
+                conn.commit()
+                self.send_json(200, {"ok": True})
+                return
+
+            if path.startswith("/api/admin/resources/") and path.endswith("/batch"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                rid = parse_int(parts[3], field_name="resource_id")
+                raw_bid = data.get("batch_id")
+                batch_raw = "" if raw_bid is None else as_str(raw_bid)
+                batch_id = parse_int(batch_raw, field_name="batch_id") if batch_raw and batch_raw != "all" else None
+                if batch_id is not None and not conn.execute("SELECT id FROM batches WHERE id = ?", (batch_id,)).fetchone():
+                    self.send_json(400, {"error": "Invalid batch_id", "error_bn": "সঠিক ব্যাচ নির্বাচন করুন।"})
+                    return
+                cur = conn.execute("UPDATE resources SET batch_id = ? WHERE id = ?", (batch_id, rid))
+                if cur.rowcount == 0:
+                    self.send_json(404, {"error": "Resource not found"})
+                    return
+                conn.commit()
+                self.send_json(200, {"ok": True, "batch_id": batch_id})
+                return
+
             if path.startswith("/api/admin/users/") and path.endswith("/role"):
                 admin = self.require_strict_admin(conn)
                 if not admin:
@@ -1938,6 +2067,35 @@ class AppHandler(BaseHTTPRequestHandler):
         path = parsed.path
         conn = get_conn()
         try:
+            if path.startswith("/api/admin/students/"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                if len(parts) == 4:
+                    sid = parse_int(parts[3], field_name="student_id")
+                    if sid == admin["id"]:
+                        self.send_json(400, {"error": "Cannot delete yourself", "error_bn": "নিজের অ্যাকাউন্ট মুছে ফেলা যাবে না।"})
+                        return
+                    target = conn.execute("SELECT id, role FROM users WHERE id = ?", (sid,)).fetchone()
+                    if not target:
+                        self.send_json(404, {"error": "Student not found"})
+                        return
+                    if target["role"] == "admin":
+                        self.send_json(400, {"error": "Cannot delete admin user", "error_bn": "অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না।"})
+                        return
+                    conn.execute("DELETE FROM sessions WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM admin_feedback WHERE student_id = ? OR admin_id = ?", (sid, sid))
+                    conn.execute("DELETE FROM qa_questions WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM quiz_attempts WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM daily_extras WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM checklist_logs WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM prayer_logs WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM users WHERE id = ?", (sid,))
+                    conn.commit()
+                    self.send_json(200, {"ok": True})
+                    return
+
             if path.startswith("/api/admin/notices/"):
                 admin = self.require_strict_admin(conn)
                 if not admin:

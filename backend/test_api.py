@@ -639,6 +639,54 @@ def main():
             expect_http_error(401, base_url, "/api/me", token=s_token_2)
             st, _, relogin2 = req(base_url, "/api/auth/login", method="POST", body={"contact": "tariqul@gmail.com", "password": "admset99"})
             assert st == 200 and relogin2.get("token")
+            s_token_3 = relogin2["token"]
+
+            # 12. Expanded Duas/Hadiths, Profile Update/Photo/Password, Resource Batch Switch, Student Reset & Delete
+            st, _, duas_res = req(base_url, "/api/duas")
+            assert st == 200 and len(duas_res.get("duas", [])) >= 12
+            st, _, h_res = req(base_url, "/api/hadith-of-the-day")
+            assert st == 200 and len(h_res.get("all", [])) >= 8
+
+            tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+            expect_http_error(400, base_url, "/api/profile", method="POST", token=s_token_3, body={"avatar_url": "javascript:alert(1)"})
+            st, _, prof_up = req(
+                base_url,
+                "/api/profile",
+                method="POST",
+                token=s_token_3,
+                body={"name": "Tariqul Updated", "roll": "B1-999", "avatar_url": tiny_png},
+            )
+            assert st == 200 and prof_up["user"]["name"] == "Tariqul Updated" and prof_up["user"]["avatar_url"] == tiny_png
+            expect_http_error(400, base_url, "/api/profile/password", method="POST", token=s_token_3, body={"current_password": "wrongpw", "new_password": "userpw22"})
+            st, _, _ = req(base_url, "/api/profile/password", method="POST", token=s_token_3, body={"current_password": "admset99", "new_password": "userpw22"})
+            assert st == 200
+
+            st, _, b3_res = req(
+                base_url,
+                "/api/admin/resources",
+                method="POST",
+                token=a_token,
+                body={"title_bn": "Salat Guide Batch 3", "resource_type": "hadith", "batch_id": 3, "content_text": "Note"},
+            )
+            assert st == 201
+            st, _, s_res_before = req(base_url, "/api/resources", token=s_token_3)
+            assert not any(r["id"] == b3_res["id"] for r in s_res_before["resources"])
+            st, _, _ = req(base_url, f"/api/admin/resources/{b3_res['id']}/batch", method="POST", token=a_token, body={"batch_id": "all"})
+            assert st == 200
+            st, _, s_res_after = req(base_url, "/api/resources", token=s_token_3)
+            assert any(r["id"] == b3_res["id"] for r in s_res_after["resources"])
+            st, _, _ = req(base_url, f"/api/admin/resources/{b3_res['id']}", method="DELETE", token=a_token)
+            assert st == 200
+
+            st, _, _ = req(base_url, f"/api/admin/students/{sid}/reset-data", method="POST", token=a_token, body={})
+            assert st == 200
+            st, _, insp_after_reset = req(base_url, f"/api/admin/students/{sid}", token=a_token)
+            assert st == 200 and len(insp_after_reset["prayers"]) == 0 and len(insp_after_reset["quiz_attempts"]) == 0
+
+            expect_http_error(403, base_url, f"/api/admin/students/{sid}", method="DELETE", token=scholar_token)
+            st, _, _ = req(base_url, f"/api/admin/students/{sid}", method="DELETE", token=a_token)
+            assert st == 200
+            expect_http_error(404, base_url, f"/api/admin/students/{sid}", token=a_token)
 
             print("ALL E2E & REGRESSION TESTS PASSED SUCCESSFULLY!")
         finally:

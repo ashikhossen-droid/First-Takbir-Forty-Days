@@ -45,6 +45,7 @@ type DbUser = {
 	is_verified: number;
 	start_date: string;
 	prayer_times_json: string;
+	avatar_url?: string;
 	created_at: string;
 };
 
@@ -96,6 +97,7 @@ function sanitizeUser(row: DbUser): Record<string, unknown> {
 		prayerTimes = {};
 	}
 	out.prayer_times = prayerTimes;
+	out.avatar_url = (row.avatar_url as string) || "";
 	return out;
 }
 
@@ -327,7 +329,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(200, { batches: rows.results ?? [] });
 			}
 
-			if (path === "/api/me" || path === "/api/auth/me") {
+			if (path === "/api/me" || path === "/api/auth/me" || path === "/api/profile") {
 				const auth = await requireUser(request, url, db);
 				if ("error" in auth) return auth.error;
 				return jsonResponse(200, { user: sanitizeUser(auth.user) });
@@ -801,7 +803,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					const student = await db
 						.prepare(
 							`SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
-							        u.contact, u.contact_type, u.start_date, u.created_at
+							        u.contact, u.contact_type, u.start_date, u.created_at,
+							        COALESCE(u.avatar_url, '') AS avatar_url
 							 FROM users u
 							 JOIN batches b ON b.id = u.batch_id
 							 WHERE u.id = ? AND u.role = 'student'`,
@@ -1357,6 +1360,86 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						await db.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
 					}
 				}
+				return jsonResponse(200, { ok: true });
+			}
+
+			if (path === "/api/profile") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const name = asStr(data.name) || auth.user.name;
+				const roll = asStr(data.roll) || auth.user.roll;
+				if (!name || name.length > 80) {
+					return jsonResponse(400, {
+						error: "Valid name (1-80 chars) required",
+						error_bn: "সঠিক নাম (১-৮০ অক্ষর) লিখুন।",
+					});
+				}
+				if (!roll || roll.length > 40) {
+					return jsonResponse(400, {
+						error: "Valid roll/ID (1-40 chars) required",
+						error_bn: "সঠিক রোল/আইডি (১-৪০ অক্ষর) লিখুন।",
+					});
+				}
+				let avatarUrl = auth.user.avatar_url || "";
+				if ("avatar_url" in data) {
+					const rawVal = data.avatar_url ?? "";
+					if (typeof rawVal !== "string") {
+						return jsonResponse(400, { error: "Invalid avatar_url" });
+					}
+					const trimmed = rawVal.trim();
+					if (trimmed) {
+						const validPrefix =
+							trimmed.startsWith("data:image/png;base64,") ||
+							trimmed.startsWith("data:image/jpeg;base64,") ||
+							trimmed.startsWith("data:image/jpg;base64,") ||
+							trimmed.startsWith("data:image/webp;base64,");
+						if (!validPrefix || trimmed.length > 350_000) {
+							return jsonResponse(400, {
+								error: "Profile image must be PNG/JPG/WebP under ~250KB",
+								error_bn: "ছবি PNG/JPG/WebP হতে হবে এবং আকার ২৫০ KB-এর নিচে হতে হবে।",
+							});
+						}
+					}
+					avatarUrl = trimmed;
+				}
+				await db
+					.prepare("UPDATE users SET name = ?, roll = ?, avatar_url = ? WHERE id = ?")
+					.bind(name, roll, avatarUrl, auth.user.id)
+					.run();
+				const updated = await db
+					.prepare(
+						"SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.id = ?",
+					)
+					.bind(auth.user.id)
+					.first<DbUser>();
+				return jsonResponse(200, {
+					ok: true,
+					user: updated ? sanitizeUser(updated) : sanitizeUser(auth.user),
+				});
+			}
+
+			if (path === "/api/profile/password") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const currentPw = asStr(data.current_password);
+				const newPw = asStr(data.new_password);
+				if (!currentPw || newPw.length < 4) {
+					return jsonResponse(400, {
+						error: "Current password and new password (min 4 chars) required",
+						error_bn: "বর্তমান পাসওয়ার্ড ও নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) লিখুন।",
+					});
+				}
+				if (!(await verifyPassword(currentPw, auth.user.password_hash || ""))) {
+					return jsonResponse(400, {
+						error: "Current password is incorrect",
+						error_bn: "বর্তমান পাসওয়ার্ড সঠিক নয়।",
+					});
+				}
+				const pwHash = await hashPassword(newPw);
+				await db
+					.prepare("UPDATE users SET password_hash = ? WHERE id = ?")
+					.bind(pwHash, auth.user.id)
+					.run();
 				return jsonResponse(200, { ok: true });
 			}
 
@@ -1994,6 +2077,66 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				});
 			}
 
+			if (path.startsWith("/api/admin/students/") && path.endsWith("/reset-data")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const sid = parseIntStrict(parts[3], undefined, "student_id");
+				const target = await db
+					.prepare("SELECT id, role FROM users WHERE id = ?")
+					.bind(sid)
+					.first<{ id: number; role: string }>();
+				if (!target) {
+					return jsonResponse(404, { error: "Student not found" });
+				}
+				if (target.role === "admin") {
+					return jsonResponse(400, {
+						error: "Cannot reset admin data",
+						error_bn: "অ্যাডমিনের ডেটা রিসেট করা যাবে না।",
+					});
+				}
+				await db.batch([
+					db.prepare("DELETE FROM prayer_logs WHERE user_id = ?").bind(sid),
+					db.prepare("DELETE FROM checklist_logs WHERE user_id = ?").bind(sid),
+					db.prepare("DELETE FROM daily_extras WHERE user_id = ?").bind(sid),
+					db.prepare("DELETE FROM quiz_attempts WHERE user_id = ?").bind(sid),
+					db.prepare("DELETE FROM admin_feedback WHERE student_id = ?").bind(sid),
+					db.prepare("DELETE FROM qa_questions WHERE user_id = ?").bind(sid),
+				]);
+				return jsonResponse(200, { ok: true });
+			}
+
+			if (path.startsWith("/api/admin/resources/") && path.endsWith("/batch")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const rid = parseIntStrict(parts[3], undefined, "resource_id");
+				const rawBid = data.batch_id;
+				const batchRaw = rawBid === null || rawBid === undefined ? "" : asStr(rawBid);
+				const batchId =
+					batchRaw && batchRaw !== "all" ? parseIntStrict(batchRaw, undefined, "batch_id") : null;
+				if (batchId !== null) {
+					const exists = await db
+						.prepare("SELECT id FROM batches WHERE id = ?")
+						.bind(batchId)
+						.first();
+					if (!exists) {
+						return jsonResponse(400, {
+							error: "Invalid batch_id",
+							error_bn: "সঠিক ব্যাচ নির্বাচন করুন।",
+						});
+					}
+				}
+				const upd = await db
+					.prepare("UPDATE resources SET batch_id = ? WHERE id = ?")
+					.bind(batchId, rid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Resource not found" });
+				}
+				return jsonResponse(200, { ok: true, batch_id: batchId });
+			}
+
 			if (path.startsWith("/api/admin/users/") && path.endsWith("/role")) {
 				const auth = await requireStrictAdmin(request, url, db);
 				if ("error" in auth) return auth.error;
@@ -2084,6 +2227,47 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 
 		// ================= DELETE ROUTES =================
 		if (method === "DELETE") {
+			if (path.startsWith("/api/admin/students/")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const sid = parseIntStrict(parts[3], undefined, "student_id");
+					if (sid === auth.user.id) {
+						return jsonResponse(400, {
+							error: "Cannot delete yourself",
+							error_bn: "নিজের অ্যাকাউন্ট মুছে ফেলা যাবে না।",
+						});
+					}
+					const target = await db
+						.prepare("SELECT id, role FROM users WHERE id = ?")
+						.bind(sid)
+						.first<{ id: number; role: string }>();
+					if (!target) {
+						return jsonResponse(404, { error: "Student not found" });
+					}
+					if (target.role === "admin") {
+						return jsonResponse(400, {
+							error: "Cannot delete admin user",
+							error_bn: "অ্যাডমিন অ্যাকাউন্ট মুছে ফেলা যাবে না।",
+						});
+					}
+					await db.batch([
+						db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(sid),
+						db
+							.prepare("DELETE FROM admin_feedback WHERE student_id = ? OR admin_id = ?")
+							.bind(sid, sid),
+						db.prepare("DELETE FROM qa_questions WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM quiz_attempts WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM daily_extras WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM checklist_logs WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM prayer_logs WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM users WHERE id = ?").bind(sid),
+					]);
+					return jsonResponse(200, { ok: true });
+				}
+			}
+
 			if (path.startsWith("/api/admin/notices/")) {
 				const auth = await requireStrictAdmin(request, url, db);
 				if ("error" in auth) return auth.error;
