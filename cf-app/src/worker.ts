@@ -1,0 +1,2119 @@
+import { ensureSeeded } from "./seed.ts";
+import {
+	addMinutesBdIso,
+	asStr,
+	BadRequestError,
+	base64ToBytes,
+	bdBackupTimestamp,
+	bytesToBase64,
+	calculateStreak,
+	chunkString,
+	csvEscapeCell,
+	hashPassword,
+	isValidContact,
+	MAX_BODY_BYTES,
+	normalizeContact,
+	nowBdIso,
+	parseIntStrict,
+	PayloadTooLargeError,
+	randomHex,
+	randomOtp6,
+	sanitizeFilename,
+	todayBdStr,
+	VALID_PRAYER_STATUSES,
+	VALID_WAQTS,
+	verifyPassword,
+} from "./utils.ts";
+
+export interface Env {
+	DB: D1Database;
+	ASSETS?: Fetcher;
+	RESEND_API_KEY?: string;
+	EMAIL_FROM?: string;
+}
+
+type DbUser = {
+	id: number;
+	name: string;
+	roll: string;
+	batch_id: number;
+	batch_name: string;
+	contact: string;
+	contact_type: string;
+	password_hash?: string;
+	role: string;
+	is_verified: number;
+	start_date: string;
+	prayer_times_json: string;
+	created_at: string;
+};
+
+const CORS_HEADERS: Record<string, string> = {
+	"Access-Control-Allow-Origin": "*",
+	"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+	"Access-Control-Allow-Headers": "Content-Type, Authorization",
+};
+
+function jsonResponse(
+	status: number,
+	payload: unknown,
+	extraHeaders?: Record<string, string>,
+): Response {
+	return new Response(JSON.stringify(payload), {
+		status,
+		headers: {
+			...CORS_HEADERS,
+			"Content-Type": "application/json; charset=utf-8",
+			...(extraHeaders || {}),
+		},
+	});
+}
+
+function bytesResponse(
+	status: number,
+	contentType: string,
+	data: Uint8Array | string,
+	extraHeaders?: Record<string, string>,
+): Response {
+	const body = typeof data === "string" ? data : new Uint8Array(data);
+	return new Response(body, {
+		status,
+		headers: {
+			...CORS_HEADERS,
+			"Content-Type": contentType,
+			...(extraHeaders || {}),
+		},
+	});
+}
+
+function sanitizeUser(row: DbUser): Record<string, unknown> {
+	const out: Record<string, unknown> = { ...row };
+	delete out.password_hash;
+	let prayerTimes: Record<string, unknown> = {};
+	try {
+		prayerTimes = JSON.parse((row.prayer_times_json as string) || "{}");
+	} catch {
+		prayerTimes = {};
+	}
+	out.prayer_times = prayerTimes;
+	return out;
+}
+
+async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
+	const rawLen = request.headers.get("Content-Length");
+	if (rawLen !== null) {
+		const len = Number(rawLen);
+		if (!Number.isFinite(len) || len < 0) {
+			throw new BadRequestError("Invalid Content-Length");
+		}
+		if (len > MAX_BODY_BYTES) {
+			throw new PayloadTooLargeError(`Request body exceeds limit of ${MAX_BODY_BYTES} bytes`);
+		}
+	}
+	const buf = await request.arrayBuffer();
+	if (buf.byteLength > MAX_BODY_BYTES) {
+		throw new PayloadTooLargeError(`Request body exceeds limit of ${MAX_BODY_BYTES} bytes`);
+	}
+	if (buf.byteLength === 0) {
+		return {};
+	}
+	const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(buf);
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		throw new BadRequestError("Invalid JSON payload", "সঠিক JSON ডেটা পাঠান।");
+	}
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new BadRequestError("JSON object expected", "JSON অবজেক্ট পাঠানো আবশ্যক।");
+	}
+	return parsed as Record<string, unknown>;
+}
+
+async function getAuthUser(
+	request: Request,
+	url: URL,
+	db: D1Database,
+): Promise<DbUser | null> {
+	const auth = request.headers.get("Authorization") || "";
+	let token = "";
+	if (auth.startsWith("Bearer ")) {
+		token = auth.slice(7).trim();
+	}
+	if (!token) {
+		token = (url.searchParams.get("token") || "").trim();
+	}
+	if (!token) return null;
+
+	const row = await db
+		.prepare(
+			`SELECT u.*, b.name AS batch_name
+			 FROM sessions s
+			 JOIN users u ON u.id = s.user_id
+			 JOIN batches b ON b.id = u.batch_id
+			 WHERE s.token = ?`,
+		)
+		.bind(token)
+		.first<DbUser>();
+	return row ?? null;
+}
+
+async function requireUser(
+	request: Request,
+	url: URL,
+	db: D1Database,
+): Promise<{ user: DbUser } | { error: Response }> {
+	const user = await getAuthUser(request, url, db);
+	if (!user) {
+		return {
+			error: jsonResponse(401, {
+				error: "Authentication required",
+				error_bn: "দয়া করে আগে লগইন করুন।",
+			}),
+		};
+	}
+	return { user };
+}
+
+async function requireAdmin(
+	request: Request,
+	url: URL,
+	db: D1Database,
+): Promise<{ user: DbUser } | { error: Response }> {
+	const auth = await requireUser(request, url, db);
+	if ("error" in auth) return auth;
+	if (auth.user.role !== "admin" && auth.user.role !== "scholar") {
+		return {
+			error: jsonResponse(403, {
+				error: "Admin access required",
+				error_bn: "শুধুমাত্র অ্যাডমিন বা স্কলার প্রবেশ করতে পারবেন।",
+			}),
+		};
+	}
+	return auth;
+}
+
+async function requireStrictAdmin(
+	request: Request,
+	url: URL,
+	db: D1Database,
+): Promise<{ user: DbUser } | { error: Response }> {
+	const auth = await requireUser(request, url, db);
+	if ("error" in auth) return auth;
+	if (auth.user.role !== "admin") {
+		return {
+			error: jsonResponse(403, {
+				error: "Strict admin access required",
+				error_bn: "শুধুমাত্র মূল অ্যাডমিন এই কাজটি করতে পারবেন।",
+			}),
+		};
+	}
+	return auth;
+}
+
+async function trySendEmailOtp(
+	env: Env,
+	recipient: string,
+	otpCode: string,
+): Promise<boolean> {
+	const apiKey = (env.RESEND_API_KEY || "").trim();
+	const fromAddr = (env.EMAIL_FROM || "").trim();
+	if (!apiKey || !fromAddr) return false;
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${apiKey}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify({
+				from: fromAddr,
+				to: [recipient],
+				subject: "First Takbir 40 Days — Verification Code",
+				text: `Your verification code for First Takbir 40 Days is: ${otpCode} (valid for 10 minutes).`,
+			}),
+		});
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
+
+async function handleStatic(request: Request, url: URL, env: Env): Promise<Response> {
+	if (!env.ASSETS) {
+		return jsonResponse(404, { error: "Static assets binding unavailable" });
+	}
+	const pathname = url.pathname;
+
+	if (pathname === "/favicon.ico") {
+		const iconUrl = new URL("/icons/icon-192.png", url.origin);
+		const iconRes = await env.ASSETS.fetch(new Request(iconUrl.toString(), { method: "GET" }));
+		if (iconRes.ok) {
+			const data = await iconRes.arrayBuffer();
+			return new Response(data, {
+				status: 200,
+				headers: {
+					...CORS_HEADERS,
+					"Content-Type": "image/png",
+					"Cache-Control": "public, max-age=86400",
+				},
+			});
+		}
+		return new Response(null, {
+			status: 204,
+			headers: { ...CORS_HEADERS },
+		});
+	}
+
+	// Serve /admin cleanly without forcing caller to chase redirects if needed, or fetch /admin/index.html
+	const assetRes = await env.ASSETS.fetch(request);
+	if (assetRes.status !== 404) {
+		return assetRes;
+	}
+
+	const lastSegment = pathname.split("/").pop() || "";
+	const dotIdx = lastSegment.lastIndexOf(".");
+	if (dotIdx > 0) {
+		return jsonResponse(404, { error: "File not found" });
+	}
+
+	const fallbackPath =
+		pathname === "/admin" || pathname.startsWith("/admin/")
+			? "/admin/index.html"
+			: "/index.html";
+	const fallbackRes = await env.ASSETS.fetch(
+		new Request(new URL(fallbackPath, url.origin).toString(), { method: "GET" }),
+	);
+	if (fallbackRes.status !== 404) {
+		return fallbackRes;
+	}
+	return jsonResponse(404, { error: "Not found" });
+}
+
+function isConstraintError(err: unknown): boolean {
+	const msg = err instanceof Error ? err.message : String(err);
+	return /constraint|unique|foreign key/i.test(msg);
+}
+
+async function handleApi(request: Request, url: URL, env: Env): Promise<Response> {
+	const db = env.DB;
+	await ensureSeeded(db);
+
+	const path = url.pathname;
+	const method = request.method.toUpperCase();
+
+	try {
+		// ================= GET ROUTES =================
+		if (method === "GET") {
+			if (path === "/api/health") {
+				return jsonResponse(200, {
+					status: "ok",
+					time: nowBdIso(),
+					today: todayBdStr(),
+				});
+			}
+
+			if (path === "/api/batches") {
+				const rows = await db
+					.prepare(
+						`SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+						        COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
+						 FROM batches b
+						 LEFT JOIN users u ON u.batch_id = b.id
+						 GROUP BY b.id
+						 ORDER BY b.id ASC`,
+					)
+					.all();
+				return jsonResponse(200, { batches: rows.results ?? [] });
+			}
+
+			if (path === "/api/me" || path === "/api/auth/me") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				return jsonResponse(200, { user: sanitizeUser(auth.user) });
+			}
+
+			if (path === "/api/checklist/items") {
+				const rows = await db.prepare("SELECT * FROM checklist_items ORDER BY id ASC").all();
+				return jsonResponse(200, { items: rows.results ?? [] });
+			}
+
+			if (path === "/api/duas") {
+				const rows = await db.prepare("SELECT * FROM duas ORDER BY id ASC").all();
+				return jsonResponse(200, { duas: rows.results ?? [] });
+			}
+
+			if (path === "/api/hadith-of-the-day") {
+				const rows = await db.prepare("SELECT * FROM hadiths ORDER BY id ASC").all();
+				const hadiths = rows.results ?? [];
+				if (hadiths.length === 0) {
+					return jsonResponse(200, { hadith: null });
+				}
+				const dayOrdinal = Number.parseInt(todayBdStr().replaceAll("-", ""), 10);
+				const chosen = hadiths[dayOrdinal % hadiths.length];
+				return jsonResponse(200, { hadith: chosen, all: hadiths });
+			}
+
+			if (path === "/api/prayers") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare("SELECT * FROM prayer_logs WHERE user_id = ? ORDER BY day_number ASC, id ASC")
+					.bind(auth.user.id)
+					.all<{ day_number: number; got_first_takbir: number }>();
+				const logs = rows.results ?? [];
+				const { streak, totalTakbir } = calculateStreak(logs);
+				return jsonResponse(200, {
+					logs,
+					stats: {
+						streak,
+						total_takbir: totalTakbir,
+						max_takbir: 200,
+						total_logged: logs.length,
+					},
+				});
+			}
+
+			if (path === "/api/checklist") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const month = url.searchParams.get("month");
+				const day = url.searchParams.get("day");
+				let rows;
+				if (month && day) {
+					rows = await db
+						.prepare(
+							"SELECT * FROM checklist_logs WHERE user_id = ? AND month_number = ? AND day_of_month = ?",
+						)
+						.bind(
+							auth.user.id,
+							parseIntStrict(month, undefined, "month"),
+							parseIntStrict(day, undefined, "day"),
+						)
+						.all();
+				} else if (month) {
+					rows = await db
+						.prepare(
+							"SELECT * FROM checklist_logs WHERE user_id = ? AND month_number = ? ORDER BY day_of_month ASC, item_id ASC",
+						)
+						.bind(auth.user.id, parseIntStrict(month, undefined, "month"))
+						.all();
+				} else {
+					rows = await db
+						.prepare(
+							"SELECT * FROM checklist_logs WHERE user_id = ? ORDER BY month_number ASC, day_of_month ASC, item_id ASC",
+						)
+						.bind(auth.user.id)
+						.all();
+				}
+				return jsonResponse(200, { logs: rows.results ?? [] });
+			}
+
+			if (path === "/api/extras") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare("SELECT * FROM daily_extras WHERE user_id = ? ORDER BY log_date DESC")
+					.bind(auth.user.id)
+					.all();
+				return jsonResponse(200, { extras: rows.results ?? [] });
+			}
+
+			if (path === "/api/dashboard/summary") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const prayerRows = await db
+					.prepare("SELECT day_number, got_first_takbir FROM prayer_logs WHERE user_id = ?")
+					.bind(auth.user.id)
+					.all<{ day_number: number; got_first_takbir: number }>();
+				const { streak, totalTakbir } = calculateStreak(prayerRows.results ?? []);
+				const clDone = await db
+					.prepare("SELECT COUNT(*) AS cnt FROM checklist_logs WHERE user_id = ? AND completed = 1")
+					.bind(auth.user.id)
+					.first<{ cnt: number }>();
+				const quranTotal = await db
+					.prepare("SELECT COALESCE(SUM(quran_pages), 0) AS pages FROM daily_extras WHERE user_id = ?")
+					.bind(auth.user.id)
+					.first<{ pages: number }>();
+				return jsonResponse(200, {
+					user: sanitizeUser(auth.user),
+					stats: {
+						streak,
+						total_takbir: totalTakbir,
+						max_takbir: 200,
+						total_logged: (prayerRows.results ?? []).length,
+						checklist_done: clDone?.cnt ?? 0,
+						quran_pages: quranTotal?.pages ?? 0,
+					},
+				});
+			}
+
+			if (path === "/api/analytics/batch") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rawBid = url.searchParams.get("batch_id");
+				const batchId = rawBid
+					? parseIntStrict(rawBid, undefined, "batch_id")
+					: auth.user.batch_id;
+				const stats = await db
+					.prepare(
+						`SELECT COUNT(DISTINCT u.id) AS student_count,
+						        COALESCE(SUM(CASE WHEN p.got_first_takbir = 1 THEN 1 ELSE 0 END), 0) AS total_takbir,
+						        COALESCE(COUNT(p.id), 0) AS total_prayer_logs
+						 FROM users u
+						 LEFT JOIN prayer_logs p ON p.user_id = u.id
+						 WHERE u.role = 'student' AND u.batch_id = ?`,
+					)
+					.bind(batchId)
+					.first();
+				return jsonResponse(200, { batch_id: batchId, analytics: stats ?? {} });
+			}
+
+			if (path === "/api/feedback") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare(
+						`SELECT f.*, a.name AS admin_name
+						 FROM admin_feedback f
+						 JOIN users a ON a.id = f.admin_id
+						 WHERE f.student_id = ?
+						 ORDER BY f.id DESC`,
+					)
+					.bind(auth.user.id)
+					.all();
+				return jsonResponse(200, { feedback: rows.results ?? [] });
+			}
+
+			if (path === "/api/notices") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare(
+						`SELECT n.*, b.name AS batch_name
+						 FROM notices n
+						 LEFT JOIN batches b ON b.id = n.batch_id
+						 WHERE n.batch_id IS NULL OR n.batch_id = ?
+						 ORDER BY n.id DESC`,
+					)
+					.bind(auth.user.batch_id)
+					.all();
+				return jsonResponse(200, { notices: rows.results ?? [] });
+			}
+
+			if (path === "/api/resources") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				let rows;
+				if (auth.user.role === "admin" || auth.user.role === "scholar") {
+					rows = await db
+						.prepare(
+							`SELECT r.*, b.name AS batch_name,
+							        (SELECT COUNT(*) FROM quizzes q WHERE q.resource_id = r.id) AS quiz_count,
+							        (SELECT q.id FROM quizzes q WHERE q.resource_id = r.id LIMIT 1) AS quiz_id,
+							        (SELECT COUNT(*) FROM quiz_questions qq JOIN quizzes q ON q.id = qq.quiz_id WHERE q.resource_id = r.id) AS question_count
+							 FROM resources r
+							 LEFT JOIN batches b ON b.id = r.batch_id
+							 ORDER BY r.id DESC`,
+						)
+						.all();
+				} else {
+					rows = await db
+						.prepare(
+							`SELECT r.*, b.name AS batch_name,
+							        (SELECT COUNT(*) FROM quizzes q WHERE q.resource_id = r.id) AS quiz_count,
+							        (SELECT q.id FROM quizzes q WHERE q.resource_id = r.id LIMIT 1) AS quiz_id,
+							        (SELECT COUNT(*) FROM quiz_questions qq JOIN quizzes q ON q.id = qq.quiz_id WHERE q.resource_id = r.id) AS question_count
+							 FROM resources r
+							 LEFT JOIN batches b ON b.id = r.batch_id
+							 WHERE r.batch_id IS NULL OR r.batch_id = ?
+							 ORDER BY r.id DESC`,
+						)
+						.bind(auth.user.batch_id)
+						.all();
+				}
+				return jsonResponse(200, { resources: rows.results ?? [] });
+			}
+
+			if (path.startsWith("/api/resources/") && path.endsWith("/download")) {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const resId = parseIntStrict(parts[2], undefined, "resource_id");
+					const row = await db
+						.prepare("SELECT * FROM resources WHERE id = ?")
+						.bind(resId)
+						.first<{ id: number; batch_id: number | null; file_name: string }>();
+					if (!row) {
+						return jsonResponse(404, { error: "Resource not found" });
+					}
+					if (
+						auth.user.role === "student" &&
+						row.batch_id !== null &&
+						row.batch_id !== auth.user.batch_id
+					) {
+						return jsonResponse(403, {
+							error: "Access denied for this batch resource",
+							error_bn: "এই ফাইলটি শুধুমাত্র নির্ধারিত ব্যাচের জন্য।",
+						});
+					}
+					const chunks = await db
+						.prepare(
+							"SELECT data_b64 FROM resource_file_chunks WHERE resource_id = ? ORDER BY chunk_index ASC",
+						)
+						.bind(resId)
+						.all<{ data_b64: string }>();
+					const chunkList = chunks.results ?? [];
+					if (!row.file_name || chunkList.length === 0) {
+						return jsonResponse(404, { error: "File not found" });
+					}
+					const fullB64 = chunkList.map((c) => c.data_b64).join("");
+					const bytes = base64ToBytes(fullB64);
+					return bytesResponse(200, "application/pdf", bytes, {
+						"Content-Disposition": `inline; filename="${row.file_name}"`,
+					});
+				}
+			}
+
+			if (path.startsWith("/api/quizzes/")) {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 3) {
+					const quizId = parseIntStrict(parts[2], undefined, "quiz_id");
+					const quiz = await db
+						.prepare(
+							`SELECT q.*, r.batch_id
+							 FROM quizzes q
+							 JOIN resources r ON r.id = q.resource_id
+							 WHERE q.id = ?`,
+						)
+						.bind(quizId)
+						.first<{ id: number; batch_id: number | null }>();
+					if (!quiz) {
+						return jsonResponse(404, { error: "Quiz not found" });
+					}
+					if (
+						auth.user.role === "student" &&
+						quiz.batch_id !== null &&
+						quiz.batch_id !== auth.user.batch_id
+					) {
+						return jsonResponse(403, {
+							error: "Access denied for this batch quiz",
+							error_bn: "এই কুইজটি শুধুমাত্র নির্ধারিত ব্যাচের জন্য।",
+						});
+					}
+					const qsRows = await db
+						.prepare(
+							"SELECT id, question_bn, question_en, options_json, correct_index, explanation_bn, explanation_en FROM quiz_questions WHERE quiz_id = ? ORDER BY id ASC",
+						)
+						.bind(quizId)
+						.all<{
+							id: number;
+							question_bn: string;
+							question_en: string;
+							options_json: string;
+							correct_index?: number;
+							explanation_bn: string;
+							explanation_en: string;
+						}>();
+					const questions = (qsRows.results ?? []).map((r) => {
+						const d: Record<string, unknown> = {
+							id: r.id,
+							question_bn: r.question_bn,
+							question_en: r.question_en,
+							options: JSON.parse(r.options_json),
+							explanation_bn: r.explanation_bn,
+							explanation_en: r.explanation_en,
+						};
+						if (auth.user.role !== "student") {
+							d.correct_index = r.correct_index;
+						}
+						return d;
+					});
+					const attempts = await db
+						.prepare(
+							"SELECT id, score, total_questions, created_at FROM quiz_attempts WHERE quiz_id = ? AND user_id = ? ORDER BY id DESC",
+						)
+						.bind(quizId, auth.user.id)
+						.all();
+					return jsonResponse(200, {
+						quiz,
+						questions,
+						attempts: attempts.results ?? [],
+					});
+				}
+			}
+
+			if (path === "/api/qa") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare(
+						`SELECT q.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name
+						 FROM qa_questions q
+						 JOIN users u ON u.id = q.user_id
+						 JOIN batches b ON b.id = q.batch_id
+						 ORDER BY q.id DESC`,
+					)
+					.all();
+				return jsonResponse(200, { questions: rows.results ?? [] });
+			}
+
+			if (path === "/api/leaderboard") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rawBid = url.searchParams.get("batch_id");
+				const batchId = rawBid
+					? parseIntStrict(rawBid, undefined, "batch_id")
+					: auth.user.batch_id;
+				const rows = await db
+					.prepare(
+						`SELECT u.id, u.name, u.roll, b.name AS batch_name,
+						        COALESCE(SUM(CASE WHEN p.got_first_takbir = 1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+						        COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed = 1), 0) AS checklist_count
+						 FROM users u
+						 JOIN batches b ON b.id = u.batch_id
+						 LEFT JOIN prayer_logs p ON p.user_id = u.id
+						 WHERE u.role = 'student' AND u.batch_id = ?
+						 GROUP BY u.id
+						 ORDER BY takbir_count DESC, checklist_count DESC, u.roll ASC
+						 LIMIT 25`,
+					)
+					.bind(batchId)
+					.all();
+				return jsonResponse(200, { leaderboard: rows.results ?? [] });
+			}
+
+			// ================= ADMIN GET ROUTES =================
+			if (path === "/api/admin/overview") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const [batchesRes, totalStudentsRow, totalTakbirRow, totalChecklistRow, unansweredQaRow, recentReasonsRes, needsAttentionRes] =
+					await Promise.all([
+						db
+							.prepare(
+								`SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+								        COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
+								 FROM batches b
+								 LEFT JOIN users u ON u.batch_id = b.id
+								 GROUP BY b.id
+								 ORDER BY b.id ASC`,
+							)
+							.all(),
+						db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role='student'").first<{ cnt: number }>(),
+						db
+							.prepare("SELECT COUNT(*) AS cnt FROM prayer_logs WHERE got_first_takbir=1")
+							.first<{ cnt: number }>(),
+						db
+							.prepare("SELECT COUNT(*) AS cnt FROM checklist_logs WHERE completed=1")
+							.first<{ cnt: number }>(),
+						db
+							.prepare("SELECT COUNT(*) AS cnt FROM qa_questions WHERE answer_text = ''")
+							.first<{ cnt: number }>(),
+						db
+							.prepare(
+								`SELECT p.user_id, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name,
+								        p.day_number, p.waqt, p.prayed_status, p.description, p.updated_at
+								 FROM prayer_logs p
+								 JOIN users u ON u.id = p.user_id
+								 JOIN batches b ON b.id = u.batch_id
+								 WHERE p.description != ''
+								 ORDER BY p.updated_at DESC
+								 LIMIT 15`,
+							)
+							.all(),
+						db
+							.prepare(
+								`SELECT u.id, u.name, u.roll, b.name AS batch_name,
+								        COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+								        MAX(p.updated_at) AS last_active
+								 FROM users u
+								 JOIN batches b ON b.id = u.batch_id
+								 LEFT JOIN prayer_logs p ON p.user_id = u.id
+								 WHERE u.role = 'student'
+								 GROUP BY u.id
+								 HAVING takbir_count = 0 OR last_active IS NULL
+								 ORDER BY u.id DESC
+								 LIMIT 15`,
+							)
+							.all(),
+					]);
+				const batches = batchesRes.results ?? [];
+				return jsonResponse(200, {
+					batches,
+					summary: {
+						total_batches: batches.length,
+						total_students: totalStudentsRow?.cnt ?? 0,
+						total_takbir_logs: totalTakbirRow?.cnt ?? 0,
+						total_checklist_done: totalChecklistRow?.cnt ?? 0,
+						unanswered_qa: unansweredQaRow?.cnt ?? 0,
+					},
+					recent_reasons: recentReasonsRes.results ?? [],
+					needs_attention: needsAttentionRes.results ?? [],
+				});
+			}
+
+			if (path === "/api/admin/students") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const batchId = url.searchParams.get("batch_id");
+				const search = (url.searchParams.get("search") || "").trim().toLowerCase();
+				let query = `
+					SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
+					       u.contact, u.contact_type, u.role, u.start_date, u.created_at,
+					       COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+					       COALESCE(COUNT(DISTINCT p.day_number), 0) AS days_logged,
+					       COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed=1), 0) AS checklist_done,
+					       COALESCE((SELECT COUNT(*) FROM quiz_attempts qa WHERE qa.user_id = u.id), 0) AS quizzes_taken
+					FROM users u
+					JOIN batches b ON b.id = u.batch_id
+					LEFT JOIN prayer_logs p ON p.user_id = u.id
+					WHERE 1=1`;
+				const params: unknown[] = [];
+				if (batchId && batchId !== "all") {
+					query += " AND u.batch_id = ?";
+					params.push(parseIntStrict(batchId, undefined, "batch_id"));
+				}
+				query +=
+					" GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC";
+				const stmt = db.prepare(query);
+				const res = params.length > 0 ? await stmt.bind(...params).all() : await stmt.all();
+				let rows = (res.results ?? []) as Array<Record<string, unknown>>;
+				if (search) {
+					rows = rows.filter(
+						(r) =>
+							String(r.name || "").toLowerCase().includes(search) ||
+							String(r.roll || "").toLowerCase().includes(search) ||
+							String(r.contact || "").toLowerCase().includes(search),
+					);
+				}
+				return jsonResponse(200, { students: rows });
+			}
+
+			if (path.startsWith("/api/admin/students/") && !path.endsWith("/export")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const sid = parseIntStrict(parts[3], undefined, "student_id");
+					const student = await db
+						.prepare(
+							`SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
+							        u.contact, u.contact_type, u.start_date, u.created_at
+							 FROM users u
+							 JOIN batches b ON b.id = u.batch_id
+							 WHERE u.id = ? AND u.role = 'student'`,
+						)
+						.bind(sid)
+						.first();
+					if (!student) {
+						return jsonResponse(404, { error: "Student not found" });
+					}
+					const [prayersRes, checklistRes, extrasRes, feedbackRes, quizAttemptsRes] =
+						await Promise.all([
+							db
+								.prepare(
+									"SELECT * FROM prayer_logs WHERE user_id = ? ORDER BY day_number ASC, id ASC",
+								)
+								.bind(sid)
+								.all<{ day_number: number; got_first_takbir: number }>(),
+							db
+								.prepare(
+									`SELECT c.*, i.title_bn, i.title_en
+									 FROM checklist_logs c
+									 JOIN checklist_items i ON i.id = c.item_id
+									 WHERE c.user_id = ?
+									 ORDER BY c.month_number ASC, c.day_of_month ASC, c.item_id ASC`,
+								)
+								.bind(sid)
+								.all(),
+							db
+								.prepare("SELECT * FROM daily_extras WHERE user_id = ? ORDER BY log_date DESC")
+								.bind(sid)
+								.all(),
+							db
+								.prepare(
+									`SELECT f.*, a.name AS admin_name
+									 FROM admin_feedback f
+									 JOIN users a ON a.id = f.admin_id
+									 WHERE f.student_id = ?
+									 ORDER BY f.id DESC`,
+								)
+								.bind(sid)
+								.all(),
+							db
+								.prepare(
+									`SELECT qa.*, q.title_bn, q.title_en
+									 FROM quiz_attempts qa
+									 JOIN quizzes q ON q.id = qa.quiz_id
+									 WHERE qa.user_id = ?
+									 ORDER BY qa.id DESC`,
+								)
+								.bind(sid)
+								.all(),
+						]);
+					const prayers = prayersRes.results ?? [];
+					const { streak, totalTakbir } = calculateStreak(prayers);
+					return jsonResponse(200, {
+						student,
+						stats: { streak, total_takbir: totalTakbir },
+						prayers,
+						checklist: checklistRes.results ?? [],
+						extras: extrasRes.results ?? [],
+						feedback: feedbackRes.results ?? [],
+						quiz_attempts: quizAttemptsRes.results ?? [],
+					});
+				}
+			}
+
+			if (path === "/api/admin/export/csv" || path === "/api/admin/export") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const batchId = url.searchParams.get("batch_id") || "all";
+				let query = `
+					SELECT u.name, u.roll, b.name AS batch_name, u.contact,
+					       COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+					       COALESCE(COUNT(DISTINCT p.day_number), 0) AS days_logged,
+					       COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed=1), 0) AS checklist_done
+					FROM users u
+					JOIN batches b ON b.id = u.batch_id
+					LEFT JOIN prayer_logs p ON p.user_id = u.id
+					WHERE u.role = 'student'`;
+				const params: unknown[] = [];
+				if (batchId !== "all") {
+					query += " AND u.batch_id = ?";
+					params.push(parseIntStrict(batchId, undefined, "batch_id"));
+				}
+				query +=
+					" GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC";
+				const stmt = db.prepare(query);
+				const res = params.length > 0 ? await stmt.bind(...params).all() : await stmt.all();
+				const rows = (res.results ?? []) as Array<Record<string, unknown>>;
+				const lines: string[] = [
+					[
+						"Name",
+						"Roll",
+						"Batch",
+						"Contact",
+						"First Takbir Count (40 Days)",
+						"Days Logged",
+						"Checklist Items Completed (4 Months)",
+					]
+						.map((c) => csvEscapeCell(c, false))
+						.join(","),
+				];
+				for (const r of rows) {
+					lines.push(
+						[
+							csvEscapeCell(r.name, true),
+							csvEscapeCell(r.roll, true),
+							csvEscapeCell(r.batch_name, true),
+							csvEscapeCell(r.contact, true),
+							csvEscapeCell(r.takbir_count, false),
+							csvEscapeCell(r.days_logged, false),
+							csvEscapeCell(r.checklist_done, false),
+						].join(","),
+					);
+				}
+				const csvText = "\ufeff" + lines.join("\r\n") + "\r\n";
+				return bytesResponse(200, "text/csv; charset=utf-8", csvText, {
+					"Content-Disposition": 'attachment; filename="first-takbir-report.csv"',
+				});
+			}
+
+			if (path === "/api/admin/backup") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				return await handleBackupDownload(db, url);
+			}
+
+			if (path === "/api/admin/quiz-attempts") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rows = await db
+					.prepare(
+						`SELECT qa.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name,
+						        q.title_bn, q.title_en
+						 FROM quiz_attempts qa
+						 JOIN users u ON u.id = qa.user_id
+						 JOIN batches b ON b.id = u.batch_id
+						 JOIN quizzes q ON q.id = qa.quiz_id
+						 ORDER BY qa.id DESC
+						 LIMIT 100`,
+					)
+					.all();
+				return jsonResponse(200, { attempts: rows.results ?? [] });
+			}
+
+			return jsonResponse(404, { error: "Endpoint not found" });
+		}
+
+		// ================= POST ROUTES =================
+		if (method === "POST") {
+			if (path === "/api/admin/resources") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+
+				const ctype = request.headers.get("Content-Type") || "";
+				let titleBn = "";
+				let titleEn = "";
+				let resourceType = "pdf";
+				let batchId: number | null = null;
+				let contentText = "";
+				let fileName = "";
+				let fileBytes: Uint8Array | null = null;
+
+				if (ctype.includes("multipart/form-data")) {
+					const rawLen = request.headers.get("Content-Length");
+					if (rawLen !== null && Number(rawLen) > MAX_BODY_BYTES) {
+						throw new PayloadTooLargeError(`Request body exceeds limit of ${MAX_BODY_BYTES} bytes`);
+					}
+					const form = await request.formData();
+					titleBn = asStr(form.get("title_bn"));
+					titleEn = asStr(form.get("title_en")) || titleBn;
+					resourceType = asStr(form.get("resource_type"), "pdf") || "pdf";
+					const batchIdRaw = asStr(form.get("batch_id"));
+					batchId =
+						batchIdRaw && batchIdRaw !== "all"
+							? parseIntStrict(batchIdRaw, undefined, "batch_id")
+							: null;
+					contentText = asStr(form.get("content_text"));
+					const fileEntry = form.get("file");
+					if (
+						fileEntry &&
+						typeof fileEntry === "object" &&
+						"arrayBuffer" in fileEntry &&
+						fileEntry.name
+					) {
+						const safe = sanitizeFilename(fileEntry.name);
+						fileName = `${randomHex(4)}_${safe}`;
+						const ab = await fileEntry.arrayBuffer();
+						if (ab.byteLength > MAX_BODY_BYTES) {
+							throw new PayloadTooLargeError(
+								`Request body exceeds limit of ${MAX_BODY_BYTES} bytes`,
+							);
+						}
+						fileBytes = new Uint8Array(ab);
+					}
+				} else {
+					const data = await readJsonBody(request);
+					titleBn = asStr(data.title_bn);
+					titleEn = asStr(data.title_en) || titleBn;
+					resourceType = asStr(data.resource_type, "hadith") || "hadith";
+					const rawBid = data.batch_id;
+					const batchIdRaw = rawBid === null || rawBid === undefined ? "" : asStr(rawBid);
+					batchId =
+						batchIdRaw && batchIdRaw !== "all"
+							? parseIntStrict(batchIdRaw, undefined, "batch_id")
+							: null;
+					contentText = asStr(data.content_text);
+					if (data.file_base64 && data.file_name) {
+						const safe = sanitizeFilename(asStr(data.file_name));
+						fileName = `${randomHex(4)}_${safe}`;
+						fileBytes = base64ToBytes(asStr(data.file_base64));
+					}
+				}
+
+				if (!titleBn) {
+					return jsonResponse(400, {
+						error: "Title is required",
+						error_bn: "শিরোনাম দেওয়া আবশ্যক।",
+					});
+				}
+				if (batchId !== null) {
+					const batchExists = await db
+						.prepare("SELECT id FROM batches WHERE id = ?")
+						.bind(batchId)
+						.first();
+					if (!batchExists) {
+						return jsonResponse(400, {
+							error: "Invalid batch_id",
+							error_bn: "সঠিক ব্যাচ নির্বাচন করুন।",
+						});
+					}
+				}
+
+				const now = nowBdIso();
+				const filePath = fileName ? `d1://resources/${fileName}` : "";
+				const insertRes = await db
+					.prepare(
+						`INSERT INTO resources (title_bn, title_en, resource_type, batch_id, content_text, file_name, file_path, created_by, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					)
+					.bind(
+						titleBn,
+						titleEn,
+						resourceType,
+						batchId,
+						contentText,
+						fileName,
+						filePath,
+						auth.user.id,
+						now,
+					)
+					.run();
+				const resourceId = insertRes.meta.last_row_id;
+
+				if (fileBytes && fileBytes.byteLength > 0) {
+					const b64 = bytesToBase64(fileBytes);
+					const chunks = chunkString(b64, 500_000);
+					await db.batch(
+						chunks.map((chunk, idx) =>
+							db
+								.prepare(
+									"INSERT INTO resource_file_chunks (resource_id, chunk_index, data_b64) VALUES (?, ?, ?)",
+								)
+								.bind(resourceId, idx, chunk),
+						),
+					);
+				}
+
+				return jsonResponse(201, { id: resourceId, message: "Resource published" });
+			}
+
+			const data = await readJsonBody(request);
+
+			if (path === "/api/auth/send-otp") {
+				const contact = normalizeContact(asStr(data.contact));
+				const { valid, contactType } = isValidContact(contact);
+				if (!valid) {
+					return jsonResponse(400, {
+						error: "Enter a valid Gmail/email or 10-15 digit mobile number.",
+						error_bn: "সঠিক জিমেইল/ইমেইল অথবা মোবাইল নম্বর (যেমন 017xxxxxxxx) লিখুন।",
+					});
+				}
+				const existing = await db
+					.prepare("SELECT id FROM users WHERE contact = ?")
+					.bind(contact)
+					.first();
+				if (existing) {
+					return jsonResponse(409, {
+						error: "Account already exists",
+						error_bn: "এই জিমেইল বা মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট তৈরি করা আছে।",
+					});
+				}
+				const otpCode = randomOtp6();
+				const now = nowBdIso();
+				const expiresAt = addMinutesBdIso(10);
+				await db
+					.prepare(
+						`INSERT INTO otp_verifications (contact, contact_type, otp_code, verified, expires_at, created_at)
+						 VALUES (?, ?, ?, 0, ?, ?)`,
+					)
+					.bind(contact, contactType, otpCode, expiresAt, now)
+					.run();
+
+				let sentReal = false;
+				if (contactType === "gmail") {
+					sentReal = await trySendEmailOtp(env, contact, otpCode);
+				}
+				const payload: Record<string, unknown> = {
+					ok: true,
+					contact,
+					contact_type: contactType,
+					delivery_mode: sentReal ? "smtp" : "local_demo",
+					message_bn: sentReal
+						? "আপনার জিমেইলে ভেরিফিকেশন কোড পাঠানো হয়েছে।"
+						: `লোকাল টেস্ট মোড: ভেরিফিকেশন কোড হলো ${otpCode}`,
+					message_en: sentReal
+						? "Verification code sent to your email."
+						: `Local verification mode: Your OTP code is ${otpCode}`,
+				};
+				if (!sentReal) {
+					payload.demo_otp = otpCode;
+				}
+				return jsonResponse(200, payload);
+			}
+
+			if (path === "/api/auth/register") {
+				const name = asStr(data.name);
+				const roll = asStr(data.roll);
+				const batchIdRaw = data.batch_id;
+				const contact = normalizeContact(asStr(data.contact));
+				const password = asStr(data.password);
+				const otpCode = asStr(data.otp_code);
+				if (!name || !roll || batchIdRaw === undefined || batchIdRaw === null || batchIdRaw === "" || !contact || !password || !otpCode) {
+					return jsonResponse(400, {
+						error: "All fields including verification code are required",
+						error_bn:
+							"নাম, রোল, ব্যাচ, জিমেইল/মোবাইল, পাসওয়ার্ড এবং ভেরিফিকেশন কোড দেওয়া আবশ্যক।",
+					});
+				}
+				const batchId = parseIntStrict(batchIdRaw, undefined, "batch_id");
+				const { valid, contactType } = isValidContact(contact);
+				if (!valid) {
+					return jsonResponse(400, {
+						error: "Invalid email or mobile number",
+						error_bn: "সঠিক ইমেইল অথবা মোবাইল নম্বর দিন।",
+					});
+				}
+				const existing = await db
+					.prepare("SELECT id FROM users WHERE contact = ?")
+					.bind(contact)
+					.first();
+				if (existing) {
+					return jsonResponse(409, {
+						error: "Account already exists",
+						error_bn: "এই জিমেইল বা মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট তৈরি করা আছে।",
+					});
+				}
+				const otpRow = await db
+					.prepare(
+						`SELECT * FROM otp_verifications
+						 WHERE contact = ? AND verified = 0
+						 ORDER BY id DESC LIMIT 1`,
+					)
+					.bind(contact)
+					.first<{ id: number; otp_code: string; expires_at: string }>();
+				if (!otpRow || otpRow.otp_code !== otpCode || otpRow.expires_at < nowBdIso()) {
+					return jsonResponse(400, {
+						error: "Invalid or expired verification code",
+						error_bn: "ভেরিফিকেশন কোডটি সঠিক নয় বা মেয়াদ শেষ হয়েছে।",
+					});
+				}
+				const batch = await db
+					.prepare("SELECT id, name FROM batches WHERE id = ?")
+					.bind(batchId)
+					.first();
+				if (!batch) {
+					return jsonResponse(400, {
+						error: "Invalid batch",
+						error_bn: "সঠিক ব্যাচ নির্বাচন করুন।",
+					});
+				}
+
+				const now = nowBdIso();
+				const today = todayBdStr();
+				const defaultTimes = JSON.stringify({
+					fajr: "05:15",
+					dhuhr: "13:15",
+					asr: "16:15",
+					maghrib: "17:25",
+					isha: "19:30",
+				});
+				const pwHash = await hashPassword(password);
+				await db
+					.prepare("UPDATE otp_verifications SET verified = 1 WHERE id = ?")
+					.bind(otpRow.id)
+					.run();
+				const userInsert = await db
+					.prepare(
+						`INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, start_date, prayer_times_json, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?, 'student', 1, ?, ?, ?)`,
+					)
+					.bind(name, roll, batchId, contact, contactType, pwHash, today, defaultTimes, now)
+					.run();
+				const userId = userInsert.meta.last_row_id;
+				const token = randomHex(32);
+				await db
+					.prepare("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)")
+					.bind(token, userId, now)
+					.run();
+				const userRow = await db
+					.prepare(
+						"SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.id = ?",
+					)
+					.bind(userId)
+					.first<DbUser>();
+				return jsonResponse(201, {
+					token,
+					user: userRow ? sanitizeUser(userRow) : null,
+				});
+			}
+
+			if (path === "/api/auth/login") {
+				const contact = normalizeContact(asStr(data.contact));
+				const password = asStr(data.password);
+				const userRow = await db
+					.prepare(
+						"SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.contact = ?",
+					)
+					.bind(contact)
+					.first<DbUser>();
+				if (!userRow || !(await verifyPassword(password, userRow.password_hash || ""))) {
+					return jsonResponse(401, {
+						error: "Invalid credentials",
+						error_bn: "জিমেইল/মোবাইল অথবা পাসওয়ার্ড সঠিক নয়।",
+					});
+				}
+				const token = randomHex(32);
+				await db
+					.prepare("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)")
+					.bind(token, userRow.id, nowBdIso())
+					.run();
+				return jsonResponse(200, {
+					token,
+					user: sanitizeUser(userRow),
+				});
+			}
+
+			if (path === "/api/auth/logout") {
+				const authHeader = request.headers.get("Authorization") || "";
+				if (authHeader.startsWith("Bearer ")) {
+					const token = authHeader.slice(7).trim();
+					if (token) {
+						await db.prepare("DELETE FROM sessions WHERE token = ?").bind(token).run();
+					}
+				}
+				return jsonResponse(200, { ok: true });
+			}
+
+			if (path === "/api/settings/prayer-times") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const times = data.prayer_times ?? {};
+				if (!times || typeof times !== "object" || Array.isArray(times)) {
+					return jsonResponse(400, { error: "prayer_times must be an object" });
+				}
+				await db
+					.prepare("UPDATE users SET prayer_times_json = ? WHERE id = ?")
+					.bind(JSON.stringify(times), auth.user.id)
+					.run();
+				return jsonResponse(200, { prayer_times: times });
+			}
+
+			if (path === "/api/prayers/log") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const dayNumber = parseIntStrict(data.day_number ?? 1, 1, "day_number");
+				if (dayNumber < 1 || dayNumber > 40) {
+					return jsonResponse(400, { error: "day_number must be 1..40" });
+				}
+				const waqt = asStr(data.waqt);
+				if (!VALID_WAQTS.has(waqt)) {
+					return jsonResponse(400, { error: "Invalid waqt" });
+				}
+				const existingPrayer = await db
+					.prepare("SELECT id FROM prayer_logs WHERE user_id = ? AND day_number = ? AND waqt = ?")
+					.bind(auth.user.id, dayNumber, waqt)
+					.first();
+				if (existingPrayer) {
+					return jsonResponse(403, {
+						error: "Already submitted and locked. Only Admin can edit via student override.",
+						error_bn:
+							"এই ওয়াক্তের সালাত একবার সংরক্ষণ ও লক হয়ে গেছে। শুধুমাত্র অ্যাডমিন এটি পরিবর্তন করতে পারবেন।",
+					});
+				}
+				const prayedStatus = asStr(data.prayed_status);
+				if (!VALID_PRAYER_STATUSES.has(prayedStatus)) {
+					return jsonResponse(400, {
+						error: "Invalid prayed_status",
+						error_bn: "সালাতের সঠিক অবস্থা নির্বাচন করুন।",
+					});
+				}
+				const logDate = asStr(data.log_date) || todayBdStr();
+				const gotFirstTakbir = prayedStatus === "jamaah_takbir" ? 1 : 0;
+				const prayedTime = asStr(data.prayed_time);
+				const duaAfter = data.dua_after ? 1 : 0;
+				const kalimaTasbih = data.kalima_tasbih ? 1 : 0;
+				const description = asStr(data.description);
+				const now = nowBdIso();
+
+				try {
+					await db
+						.prepare(
+							`INSERT INTO prayer_logs (user_id, day_number, log_date, waqt, prayed_status, got_first_takbir, prayed_time, dua_after, kalima_tasbih, description, locked, updated_at)
+							 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+						)
+						.bind(
+							auth.user.id,
+							dayNumber,
+							logDate,
+							waqt,
+							prayedStatus,
+							gotFirstTakbir,
+							prayedTime,
+							duaAfter,
+							kalimaTasbih,
+							description,
+							now,
+						)
+						.run();
+				} catch (err) {
+					if (isConstraintError(err)) {
+						return jsonResponse(403, {
+							error: "Already submitted and locked. Only Admin can edit via student override.",
+							error_bn:
+								"এই ওয়াক্তের সালাত একবার সংরক্ষণ ও লক হয়ে গেছে। শুধুমাত্র অ্যাডমিন এটি পরিবর্তন করতে পারবেন।",
+						});
+					}
+					throw err;
+				}
+				return jsonResponse(200, {
+					ok: true,
+					locked: true,
+					got_first_takbir: gotFirstTakbir,
+					updated_at: now,
+				});
+			}
+
+			if (path === "/api/checklist/log") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const monthNumber = parseIntStrict(data.month_number ?? 1, 1, "month_number");
+				const dayOfMonth = parseIntStrict(data.day_of_month ?? 1, 1, "day_of_month");
+				const itemId = parseIntStrict(data.item_id ?? 1, 1, "item_id");
+				if (monthNumber < 1 || monthNumber > 4 || dayOfMonth < 1 || dayOfMonth > 30) {
+					return jsonResponse(400, {
+						error: "month_number 1..4 and day_of_month 1..30 required",
+					});
+				}
+				const validItem = await db
+					.prepare("SELECT id FROM checklist_items WHERE id = ?")
+					.bind(itemId)
+					.first();
+				if (!validItem) {
+					return jsonResponse(400, { error: "Invalid checklist item_id" });
+				}
+				const logDate = asStr(data.log_date) || todayBdStr();
+				const completed = data.completed ? 1 : 0;
+				let countValue = parseIntStrict(data.count_value ?? 0, 0, "count_value");
+				if (countValue < 0) countValue = 0;
+				const description = asStr(data.description);
+				const now = nowBdIso();
+
+				await db
+					.prepare(
+						`INSERT INTO checklist_logs (user_id, month_number, day_of_month, log_date, item_id, completed, count_value, description, updated_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(user_id, month_number, day_of_month, item_id) DO UPDATE SET
+						     log_date = excluded.log_date,
+						     completed = excluded.completed,
+						     count_value = excluded.count_value,
+						     description = excluded.description,
+						     updated_at = excluded.updated_at`,
+					)
+					.bind(
+						auth.user.id,
+						monthNumber,
+						dayOfMonth,
+						logDate,
+						itemId,
+						completed,
+						countValue,
+						description,
+						now,
+					)
+					.run();
+				return jsonResponse(200, { ok: true, updated_at: now });
+			}
+
+			if (path === "/api/extras/log") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const logDate = asStr(data.log_date) || todayBdStr();
+				const fastingType = asStr(data.fasting_type, "none") || "none";
+				const fastingNote = asStr(data.fasting_note);
+				const quranPages = Math.max(
+					0,
+					parseIntStrict(data.quran_pages ?? 0, 0, "quran_pages"),
+				);
+				const journalNote = asStr(data.journal_note);
+				const jumuahKahf = data.jumuah_kahf ? 1 : 0;
+				const jumuahDurood = data.jumuah_durood ? 1 : 0;
+				const jumuahEarly = data.jumuah_early ? 1 : 0;
+				const sunnah12Json = JSON.stringify(data.sunnah_12 ?? {});
+				const sadaqahDone = data.sadaqah_done ? 1 : 0;
+				const sadaqahNote = asStr(data.sadaqah_note);
+				const now = nowBdIso();
+
+				await db
+					.prepare(
+						`INSERT INTO daily_extras (user_id, log_date, fasting_type, fasting_note, quran_pages, journal_note, jumuah_kahf, jumuah_durood, jumuah_early, sunnah_12_json, sadaqah_done, sadaqah_note, updated_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(user_id, log_date) DO UPDATE SET
+						     fasting_type = excluded.fasting_type,
+						     fasting_note = excluded.fasting_note,
+						     quran_pages = excluded.quran_pages,
+						     journal_note = excluded.journal_note,
+						     jumuah_kahf = excluded.jumuah_kahf,
+						     jumuah_durood = excluded.jumuah_durood,
+						     jumuah_early = excluded.jumuah_early,
+						     sunnah_12_json = excluded.sunnah_12_json,
+						     sadaqah_done = excluded.sadaqah_done,
+						     sadaqah_note = excluded.sadaqah_note,
+						     updated_at = excluded.updated_at`,
+					)
+					.bind(
+						auth.user.id,
+						logDate,
+						fastingType,
+						fastingNote,
+						quranPages,
+						journalNote,
+						jumuahKahf,
+						jumuahDurood,
+						jumuahEarly,
+						sunnah12Json,
+						sadaqahDone,
+						sadaqahNote,
+						now,
+					)
+					.run();
+				return jsonResponse(200, { ok: true, updated_at: now });
+			}
+
+			if (path.startsWith("/api/quizzes/") && path.endsWith("/submit")) {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length !== 4) {
+					return jsonResponse(404, { error: "Endpoint not found" });
+				}
+				const quizId = parseIntStrict(parts[2], undefined, "quiz_id");
+				const quiz = await db
+					.prepare(
+						`SELECT q.*, r.batch_id
+						 FROM quizzes q
+						 JOIN resources r ON r.id = q.resource_id
+						 WHERE q.id = ?`,
+					)
+					.bind(quizId)
+					.first<{ id: number; batch_id: number | null }>();
+				if (!quiz) {
+					return jsonResponse(404, { error: "Quiz not found" });
+				}
+				if (
+					auth.user.role === "student" &&
+					quiz.batch_id !== null &&
+					quiz.batch_id !== auth.user.batch_id
+				) {
+					return jsonResponse(403, {
+						error: "Access denied for this batch quiz",
+						error_bn: "এই কুইজটি শুধুমাত্র নির্ধারিত ব্যাচের জন্য।",
+					});
+				}
+				const answers = data.answers ?? {};
+				if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
+					return jsonResponse(400, { error: "answers must be an object" });
+				}
+				const answersObj = answers as Record<string, unknown>;
+				const qsRes = await db
+					.prepare("SELECT * FROM quiz_questions WHERE quiz_id = ? ORDER BY id ASC")
+					.bind(quizId)
+					.all<{
+						id: number;
+						question_bn: string;
+						question_en: string;
+						options_json: string;
+						correct_index: number;
+						explanation_bn: string;
+						explanation_en: string;
+					}>();
+				const qsRows = qsRes.results ?? [];
+				if (qsRows.length === 0) {
+					return jsonResponse(404, { error: "Quiz questions not found" });
+				}
+
+				let score = 0;
+				const review: Array<Record<string, unknown>> = [];
+				for (const q of qsRows) {
+					const chosenRaw = answersObj[String(q.id)];
+					const chosen =
+						chosenRaw !== undefined && chosenRaw !== null
+							? parseIntStrict(chosenRaw, undefined, "answer")
+							: null;
+					const isCorrect = chosen !== null && chosen === q.correct_index;
+					if (isCorrect) score += 1;
+					review.push({
+						question_id: q.id,
+						question_bn: q.question_bn,
+						question_en: q.question_en,
+						options: JSON.parse(q.options_json),
+						chosen_index: chosen,
+						correct_index: q.correct_index,
+						is_correct: isCorrect,
+						explanation_bn: q.explanation_bn,
+						explanation_en: q.explanation_en,
+					});
+				}
+
+				const now = nowBdIso();
+				await db
+					.prepare(
+						`INSERT INTO quiz_attempts (quiz_id, user_id, score, total_questions, answers_json, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?)`,
+					)
+					.bind(quizId, auth.user.id, score, qsRows.length, JSON.stringify(answersObj), now)
+					.run();
+				return jsonResponse(200, {
+					score,
+					total_questions: qsRows.length,
+					percentage: Math.round((score / qsRows.length) * 1000) / 10,
+					review,
+				});
+			}
+
+			if (path === "/api/qa") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const title = asStr(data.title);
+				const questionText = asStr(data.question_text);
+				if (!title || !questionText) {
+					return jsonResponse(400, {
+						error: "Title and question required",
+						error_bn: "প্রশ্নের বিষয় এবং বিস্তারিত লিখুন।",
+					});
+				}
+				const ins = await db
+					.prepare(
+						"INSERT INTO qa_questions (user_id, batch_id, title, question_text, created_at) VALUES (?, ?, ?, ?, ?)",
+					)
+					.bind(auth.user.id, auth.user.batch_id, title, questionText, nowBdIso())
+					.run();
+				return jsonResponse(201, { id: ins.meta.last_row_id });
+			}
+
+			if (path.startsWith("/api/qa/") && path.endsWith("/answer")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const qid = parseIntStrict(parts[2], undefined, "qa_id");
+				const answerText = asStr(data.answer_text);
+				const scholarVerified = data.scholar_verified ? 1 : 0;
+				if (!answerText) {
+					return jsonResponse(400, { error: "Answer text required" });
+				}
+				const upd = await db
+					.prepare(
+						`UPDATE qa_questions
+						 SET answer_text = ?, answered_by = ?, scholar_verified = ?, answered_at = ?
+						 WHERE id = ?`,
+					)
+					.bind(answerText, auth.user.name, scholarVerified, nowBdIso(), qid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Question not found" });
+				}
+				return jsonResponse(200, { ok: true });
+			}
+
+			// ================= ADMIN POST ROUTES =================
+			if (path === "/api/admin/backup") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				return await handleBackupDownload(db, url);
+			}
+
+			if (path === "/api/admin/optimize") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				// Clean up expired OTPs and run PRAGMA optimize if supported
+				await db
+					.prepare("DELETE FROM otp_verifications WHERE expires_at < ?")
+					.bind(nowBdIso())
+					.run();
+				try {
+					await db.prepare("PRAGMA optimize").run();
+				} catch {
+					// Managed D1 may ignore or disallow PRAGMA optimize; safe to continue
+				}
+				return jsonResponse(200, { ok: true, message: "Database optimized" });
+			}
+
+			if (path === "/api/admin/batches") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const name = asStr(data.name);
+				const description = asStr(data.description);
+				const startDate = asStr(data.start_date) || todayBdStr();
+				if (!name) {
+					return jsonResponse(400, { error: "Batch name required" });
+				}
+				try {
+					const ins = await db
+						.prepare(
+							"INSERT INTO batches (name, description, start_date, created_at) VALUES (?, ?, ?, ?)",
+						)
+						.bind(name, description, startDate, nowBdIso())
+						.run();
+					return jsonResponse(201, { id: ins.meta.last_row_id, name });
+				} catch (err) {
+					if (isConstraintError(err)) {
+						return jsonResponse(409, { error: "Batch name already exists" });
+					}
+					throw err;
+				}
+			}
+
+			if (path === "/api/admin/feedback") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const studentId = parseIntStrict(data.student_id ?? 0, 0, "student_id");
+				const message = asStr(data.message);
+				const contextType = asStr(data.context_type, "general") || "general";
+				const contextRef = asStr(data.context_ref);
+				if (!studentId || !message) {
+					return jsonResponse(400, { error: "student_id and message required" });
+				}
+				const studentRow = await db
+					.prepare("SELECT id FROM users WHERE id = ?")
+					.bind(studentId)
+					.first();
+				if (!studentRow) {
+					return jsonResponse(404, { error: "Student not found" });
+				}
+				const ins = await db
+					.prepare(
+						`INSERT INTO admin_feedback (student_id, admin_id, context_type, context_ref, message, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?)`,
+					)
+					.bind(studentId, auth.user.id, contextType, contextRef, message, nowBdIso())
+					.run();
+				return jsonResponse(201, { id: ins.meta.last_row_id });
+			}
+
+			if (path === "/api/admin/notices") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rawBid = data.batch_id;
+				const batchRaw = rawBid === null || rawBid === undefined ? "" : asStr(rawBid);
+				const batchId =
+					batchRaw && batchRaw !== "all"
+						? parseIntStrict(batchRaw, undefined, "batch_id")
+						: null;
+				if (batchId !== null) {
+					const batchRow = await db
+						.prepare("SELECT id FROM batches WHERE id = ?")
+						.bind(batchId)
+						.first();
+					if (!batchRow) {
+						return jsonResponse(400, { error: "Invalid batch_id" });
+					}
+				}
+				const titleBn = asStr(data.title_bn);
+				const titleEn = asStr(data.title_en) || titleBn;
+				const bodyBn = asStr(data.body_bn);
+				const bodyEn = asStr(data.body_en) || bodyBn;
+				if (!titleBn || !bodyBn) {
+					return jsonResponse(400, { error: "Notice title and body required" });
+				}
+				const ins = await db
+					.prepare(
+						`INSERT INTO notices (batch_id, title_bn, title_en, body_bn, body_en, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?)`,
+					)
+					.bind(batchId, titleBn, titleEn, bodyBn, bodyEn, nowBdIso())
+					.run();
+				return jsonResponse(201, { id: ins.meta.last_row_id });
+			}
+
+			if (path === "/api/admin/quizzes") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const resourceId = parseIntStrict(data.resource_id ?? 0, 0, "resource_id");
+				const titleBn = asStr(data.title_bn);
+				const titleEn = asStr(data.title_en) || titleBn;
+				const questions = data.questions;
+				if (!resourceId || !titleBn || !Array.isArray(questions) || questions.length === 0) {
+					return jsonResponse(400, {
+						error: "resource_id, title_bn and non-empty questions array required",
+					});
+				}
+				const resRow = await db
+					.prepare("SELECT id FROM resources WHERE id = ?")
+					.bind(resourceId)
+					.first();
+				if (!resRow) {
+					return jsonResponse(404, {
+						error: "Resource not found",
+						error_bn: "সংশ্লিষ্ট রিসোর্সটি পাওয়া যায়নি।",
+					});
+				}
+
+				const validatedQuestions: Array<[string, string, string, number, string, string]> = [];
+				for (let i = 0; i < questions.length; i++) {
+					const idx = i + 1;
+					const q = questions[i];
+					if (!q || typeof q !== "object" || Array.isArray(q)) {
+						return jsonResponse(400, { error: `Question ${idx} must be an object` });
+					}
+					const qObj = q as Record<string, unknown>;
+					const qBn = asStr(qObj.question_bn) || asStr(qObj.question);
+					const qEn = asStr(qObj.question_en) || qBn;
+					const opts = qObj.options;
+					if (
+						!qBn ||
+						!Array.isArray(opts) ||
+						opts.length < 2 ||
+						opts.length > 4 ||
+						opts.some((o) => o === null || o === undefined || !String(o).trim())
+					) {
+						return jsonResponse(400, {
+							error: `Question ${idx} must have text and 2-4 non-empty options`,
+							error_bn: `প্রশ্ন #${idx}: প্রশ্ন এবং কমপক্ষে ২-৪টি অপশন সঠিকভাবে লিখুন।`,
+						});
+					}
+					const cleanOpts = opts.map((o) => String(o).trim());
+					const cidx = parseIntStrict(qObj.correct_index, undefined, `questions[${idx}].correct_index`);
+					if (cidx < 0 || cidx > 3 || cidx >= cleanOpts.length) {
+						return jsonResponse(400, {
+							error: `Question ${idx} has invalid correct_index (must be 0..${cleanOpts.length - 1})`,
+							error_bn: `প্রশ্ন #${idx}: সঠিক উত্তরের নম্বর 0..${cleanOpts.length - 1} এর মধ্যে হতে হবে।`,
+						});
+					}
+					const expBn = asStr(qObj.explanation_bn);
+					const expEn = asStr(qObj.explanation_en) || expBn;
+					validatedQuestions.push([
+						qBn,
+						qEn,
+						JSON.stringify(cleanOpts),
+						cidx,
+						expBn,
+						expEn,
+					]);
+				}
+
+				const existingQ = await db
+					.prepare("SELECT id FROM quizzes WHERE resource_id = ?")
+					.bind(resourceId)
+					.first<{ id: number }>();
+				let quizId: number;
+				if (existingQ) {
+					quizId = existingQ.id;
+					await db
+						.prepare("UPDATE quizzes SET title_bn = ?, title_en = ? WHERE id = ?")
+						.bind(titleBn, titleEn, quizId)
+						.run();
+				} else {
+					const qIns = await db
+						.prepare("INSERT INTO quizzes (resource_id, title_bn, title_en, created_at) VALUES (?, ?, ?, ?)")
+						.bind(resourceId, titleBn, titleEn, nowBdIso())
+						.run();
+					quizId = qIns.meta.last_row_id;
+				}
+
+				await db.batch(
+					validatedQuestions.map((vq) =>
+						db
+							.prepare(
+								`INSERT INTO quiz_questions (quiz_id, question_bn, question_en, options_json, correct_index, explanation_bn, explanation_en)
+								 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+							)
+							.bind(quizId, ...vq),
+					),
+				);
+				return jsonResponse(201, {
+					quiz_id: quizId,
+					added_questions: validatedQuestions.length,
+				});
+			}
+
+			if (path.startsWith("/api/admin/students/") && path.endsWith("/prayer")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const sid = parseIntStrict(parts[3], undefined, "student_id");
+				const studentRow = await db
+					.prepare("SELECT id FROM users WHERE id = ?")
+					.bind(sid)
+					.first();
+				if (!studentRow) {
+					return jsonResponse(404, { error: "Student not found" });
+				}
+				const dayNumber = parseIntStrict(data.day_number ?? 1, 1, "day_number");
+				const waqt = asStr(data.waqt);
+				if (dayNumber < 1 || dayNumber > 40 || !VALID_WAQTS.has(waqt)) {
+					return jsonResponse(400, { error: "Valid day_number (1..40) and waqt required" });
+				}
+				const prayedStatus = asStr(data.prayed_status);
+				if (!VALID_PRAYER_STATUSES.has(prayedStatus)) {
+					return jsonResponse(400, { error: "Invalid prayed_status" });
+				}
+				const gotFirstTakbir = prayedStatus === "jamaah_takbir" ? 1 : 0;
+				const existingRow = await db
+					.prepare(
+						"SELECT dua_after, kalima_tasbih, log_date FROM prayer_logs WHERE user_id = ? AND day_number = ? AND waqt = ?",
+					)
+					.bind(sid, dayNumber, waqt)
+					.first<{ dua_after: number; kalima_tasbih: number; log_date: string }>();
+
+				const duaAfter =
+					"dua_after" in data
+						? data.dua_after
+							? 1
+							: 0
+						: existingRow
+							? existingRow.dua_after
+							: 0;
+				const kalimaTasbih =
+					"kalima_tasbih" in data
+						? data.kalima_tasbih
+							? 1
+							: 0
+						: existingRow
+							? existingRow.kalima_tasbih
+							: 0;
+				const prayedTime = asStr(data.prayed_time);
+				const description = asStr(data.description);
+				const logDate = data.log_date
+					? asStr(data.log_date)
+					: existingRow
+						? existingRow.log_date
+						: todayBdStr();
+				const now = nowBdIso();
+
+				await db
+					.prepare(
+						`INSERT INTO prayer_logs (user_id, day_number, log_date, waqt, prayed_status, got_first_takbir, prayed_time, dua_after, kalima_tasbih, description, locked, updated_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+						 ON CONFLICT(user_id, day_number, waqt) DO UPDATE SET
+						     log_date = excluded.log_date,
+						     prayed_status = excluded.prayed_status,
+						     got_first_takbir = excluded.got_first_takbir,
+						     prayed_time = excluded.prayed_time,
+						     dua_after = excluded.dua_after,
+						     kalima_tasbih = excluded.kalima_tasbih,
+						     description = excluded.description,
+						     locked = 1,
+						     updated_at = excluded.updated_at`,
+					)
+					.bind(
+						sid,
+						dayNumber,
+						logDate,
+						waqt,
+						prayedStatus,
+						gotFirstTakbir,
+						prayedTime,
+						duaAfter,
+						kalimaTasbih,
+						description,
+						now,
+					)
+					.run();
+
+				return jsonResponse(200, {
+					ok: true,
+					got_first_takbir: gotFirstTakbir,
+					dua_after: duaAfter,
+					kalima_tasbih: kalimaTasbih,
+					updated_at: now,
+				});
+			}
+
+			if (path.startsWith("/api/admin/users/") && path.endsWith("/role")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const uid = parseIntStrict(parts[3], undefined, "user_id");
+				if (uid === auth.user.id) {
+					return jsonResponse(400, {
+						error: "Cannot modify your own role",
+						error_bn: "নিজের রোল পরিবর্তন করা যাবে না।",
+					});
+				}
+				const newRole = asStr(data.role);
+				if (!["student", "scholar", "admin"].includes(newRole)) {
+					return jsonResponse(400, { error: "Invalid role" });
+				}
+				const upd = await db
+					.prepare("UPDATE users SET role = ? WHERE id = ?")
+					.bind(newRole, uid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "User not found" });
+				}
+				return jsonResponse(200, { ok: true, role: newRole });
+			}
+
+			if (path.startsWith("/api/admin/qa/") && path.endsWith("/delete")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const qid = parseIntStrict(parts[3], undefined, "qa_id");
+				const del = await db.prepare("DELETE FROM qa_questions WHERE id = ?").bind(qid).run();
+				if (del.meta.changes === 0) {
+					return jsonResponse(404, { error: "Question not found" });
+				}
+				return jsonResponse(200, { ok: true });
+			}
+
+			if (path.startsWith("/api/admin/qa/") && path.endsWith("/answer")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const qid = parseIntStrict(parts[3], undefined, "qa_id");
+				const answerText = asStr(data.answer_text);
+				const scholarVerified = data.scholar_verified ? 1 : 0;
+				if (!answerText) {
+					return jsonResponse(400, { error: "Answer text required" });
+				}
+				const upd = await db
+					.prepare(
+						`UPDATE qa_questions
+						 SET answer_text = ?, answered_by = ?, scholar_verified = ?, answered_at = ?
+						 WHERE id = ?`,
+					)
+					.bind(answerText, auth.user.name, scholarVerified, nowBdIso(), qid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Question not found" });
+				}
+				return jsonResponse(200, { ok: true });
+			}
+
+			return jsonResponse(404, { error: "Endpoint not found" });
+		}
+
+		// ================= DELETE ROUTES =================
+		if (method === "DELETE") {
+			if (path.startsWith("/api/admin/notices/")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const nid = parseIntStrict(parts[3], undefined, "notice_id");
+					const del = await db.prepare("DELETE FROM notices WHERE id = ?").bind(nid).run();
+					if (del.meta.changes === 0) {
+						return jsonResponse(404, { error: "Notice not found" });
+					}
+					return jsonResponse(200, { ok: true });
+				}
+			}
+
+			if (path.startsWith("/api/admin/resources/")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const rid = parseIntStrict(parts[3], undefined, "resource_id");
+					const row = await db
+						.prepare("SELECT id FROM resources WHERE id = ?")
+						.bind(rid)
+						.first();
+					if (!row) {
+						return jsonResponse(404, { error: "Resource not found" });
+					}
+					await db.prepare("DELETE FROM resource_file_chunks WHERE resource_id = ?").bind(rid).run();
+					await db.prepare("DELETE FROM resources WHERE id = ?").bind(rid).run();
+					return jsonResponse(200, { ok: true });
+				}
+			}
+
+			if (path.startsWith("/api/admin/qa/")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const qid = parseIntStrict(parts[3], undefined, "qa_id");
+					const del = await db.prepare("DELETE FROM qa_questions WHERE id = ?").bind(qid).run();
+					if (del.meta.changes === 0) {
+						return jsonResponse(404, { error: "Question not found" });
+					}
+					return jsonResponse(200, { ok: true });
+				}
+			}
+
+			return jsonResponse(404, { error: "Endpoint not found" });
+		}
+
+		return jsonResponse(405, { error: "Method not allowed" });
+	} catch (err) {
+		if (err instanceof PayloadTooLargeError) {
+			return jsonResponse(413, {
+				error: err.message,
+				error_bn: "ফাইলের আকার অনুমোদিত সীমার (২৫ MB) চেয়ে বেশি।",
+			});
+		}
+		if (err instanceof BadRequestError) {
+			return jsonResponse(400, { error: err.message, error_bn: err.msgBn });
+		}
+		if (isConstraintError(err)) {
+			const msg = err instanceof Error ? err.message : String(err);
+			return jsonResponse(400, {
+				error: `Database constraint error: ${msg}`,
+				error_bn: "ডেটাবেজ সংক্রান্ত সঠিক মান দিন।",
+			});
+		}
+		const msg = err instanceof Error ? err.message : String(err);
+		return jsonResponse(500, { error: msg });
+	}
+}
+
+async function handleBackupDownload(db: D1Database, url: URL): Promise<Response> {
+	const format = (url.searchParams.get("format") || "json").toLowerCase();
+	const ts = bdBackupTimestamp();
+	const tableNames = [
+		"batches",
+		"users",
+		"prayer_logs",
+		"checklist_items",
+		"checklist_logs",
+		"daily_extras",
+		"admin_feedback",
+		"resources",
+		"resource_file_chunks",
+		"quizzes",
+		"quiz_questions",
+		"quiz_attempts",
+		"qa_questions",
+		"notices",
+		"duas",
+		"hadiths",
+	];
+	const tables: Record<string, unknown[]> = {};
+	for (const tbl of tableNames) {
+		const res = await db.prepare(`SELECT * FROM ${tbl}`).all();
+		tables[tbl] = res.results ?? [];
+	}
+
+	if (format === "sql") {
+		const sqlLines: string[] = [`-- First Takbir 40 Days D1 Backup (${nowBdIso()})`];
+		for (const tbl of tableNames) {
+			const rows = tables[tbl] as Array<Record<string, unknown>>;
+			for (const row of rows) {
+				const cols = Object.keys(row);
+				const vals = cols.map((c) => {
+					const v = row[c];
+					if (v === null || v === undefined) return "NULL";
+					if (typeof v === "number") return String(v);
+					return `'${String(v).replaceAll("'", "''")}'`;
+				});
+				sqlLines.push(
+					`INSERT OR REPLACE INTO ${tbl} (${cols.join(", ")}) VALUES (${vals.join(", ")});`,
+				);
+			}
+		}
+		return bytesResponse(200, "application/sql; charset=utf-8", sqlLines.join("\n") + "\n", {
+			"Content-Disposition": `attachment; filename="first_takbir_backup_${ts}.sql"`,
+		});
+	}
+
+	const payload = JSON.stringify(
+		{
+			exported_at: nowBdIso(),
+			timezone: "Asia/Dhaka",
+			tables,
+		},
+		null,
+		2,
+	);
+	return bytesResponse(200, "application/json; charset=utf-8", payload, {
+		"Content-Disposition": `attachment; filename="first_takbir_backup_${ts}.json"`,
+	});
+}
+
+export default {
+	async fetch(request: Request, env: Env): Promise<Response> {
+		const url = new URL(request.url);
+
+		if (request.method.toUpperCase() === "OPTIONS") {
+			return new Response(null, {
+				status: 204,
+				headers: {
+					...CORS_HEADERS,
+					"Content-Length": "0",
+				},
+			});
+		}
+
+		if (url.pathname.startsWith("/api/")) {
+			return handleApi(request, url, env);
+		}
+
+		return handleStatic(request, url, env);
+	},
+} satisfies ExportedHandler<Env>;

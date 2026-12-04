@@ -1,0 +1,831 @@
+import { applyD1Migrations, env, SELF } from "cloudflare:test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { calculateStreak, nowBdIso, todayBdStr } from "../src/utils.ts";
+
+interface TestEnv {
+	DB: D1Database;
+	ASSETS: Fetcher;
+	TEST_MIGRATIONS: Array<{ name: string; queries: string[] }>;
+}
+
+async function apiJson(
+	path: string,
+	options: {
+		method?: string;
+		body?: unknown;
+		token?: string;
+	} = {},
+) {
+	const headers: Record<string, string> = {};
+	if (options.token) headers.Authorization = `Bearer ${options.token}`;
+	let body: BodyInit | undefined;
+	if (options.body !== undefined) {
+		headers["Content-Type"] = "application/json";
+		body = JSON.stringify(options.body);
+	}
+	const res = await SELF.fetch(`https://example.com${path}`, {
+		method: options.method || "GET",
+		headers,
+		body,
+	});
+	const ctype = res.headers.get("Content-Type") || "";
+	const data = ctype.includes("application/json") ? await res.json() : await res.arrayBuffer();
+	return { status: res.status, headers: res.headers, ctype, data };
+}
+
+describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
+	beforeAll(async () => {
+		const testEnv = env as unknown as TestEnv;
+		await applyD1Migrations(testEnv.DB, testEnv.TEST_MIGRATIONS);
+	});
+
+	it("computes Bangladesh UTC+6 timestamps and out-of-order streaks accurately", () => {
+		const utcMidnight = new Date("2026-12-04T20:30:00Z"); // 2026-12-05 02:30:00 in Asia/Dhaka
+		expect(todayBdStr(utcMidnight)).toBe("2026-12-05");
+		expect(nowBdIso(utcMidnight)).toBe("2026-12-05 02:30:00");
+
+		const streakRows = [
+			...Array.from({ length: 5 }, () => ({ day_number: 1, got_first_takbir: 1 })),
+			...Array.from({ length: 5 }, () => ({ day_number: 2, got_first_takbir: 1 })),
+			{ day_number: 10, got_first_takbir: 1 },
+		];
+		const res = calculateStreak(streakRows);
+		expect(res.streak).toBe(2);
+		expect(res.totalTakbir).toBe(11);
+	});
+
+	it("serves static frontend, admin panel, PWA assets, favicon.ico, and 404s missing assets", async () => {
+		const rootRes = await SELF.fetch("https://example.com/");
+		expect(rootRes.status).toBe(200);
+		expect(await rootRes.text()).toContain("First Takbir 40 Days");
+
+		const adminRes = await SELF.fetch("https://example.com/admin/");
+		expect(adminRes.status).toBe(200);
+		expect(await adminRes.text()).toContain("First Takbir 40 Days");
+
+		const adminNoSlash = await SELF.fetch("https://example.com/admin", { redirect: "manual" });
+		expect([200, 307, 308]).toContain(adminNoSlash.status);
+
+		for (const assetPath of [
+			"/styles.css",
+			"/app.js",
+			"/i18n.js",
+			"/admin/admin.css",
+			"/admin/admin.js",
+			"/icons/icon-512.png",
+		]) {
+			const assetRes = await SELF.fetch(`https://example.com${assetPath}`);
+			expect(assetRes.status).toBe(200);
+		}
+
+		const iconRes = await SELF.fetch("https://example.com/icons/icon-192.png");
+		expect(iconRes.status).toBe(200);
+		const iconBytes = new Uint8Array(await iconRes.arrayBuffer());
+		expect(Array.from(iconBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+		const mfRes = await SELF.fetch("https://example.com/manifest.json");
+		expect(mfRes.status).toBe(200);
+		const mfJson = (await mfRes.json()) as {
+			name: string;
+			icons: Array<{ src: string }>;
+		};
+		expect(mfJson.name).toBe("First Takbir 40 Days");
+		expect(mfJson.icons.some((ic) => ic.src.includes("icon-512.png"))).toBe(true);
+
+		const q114Res = await SELF.fetch("https://example.com/quran114.js");
+		expect(q114Res.status).toBe(200);
+		expect(await q114Res.text()).toContain("QURAN_114_SURAHS");
+
+		const swRes = await SELF.fetch("https://example.com/sw.js");
+		expect(swRes.status).toBe(200);
+
+		const robotsRes = await SELF.fetch("https://example.com/robots.txt");
+		expect(robotsRes.status).toBe(200);
+
+		const sitemapRes = await SELF.fetch("https://example.com/sitemap.xml");
+		expect(sitemapRes.status).toBe(200);
+
+		const favRes = await SELF.fetch("https://example.com/favicon.ico");
+		expect(favRes.status).toBe(200);
+		expect(favRes.headers.get("Content-Type") || "").toContain("image/png");
+		const favBytes = new Uint8Array(await favRes.arrayBuffer());
+		expect(Array.from(favBytes.slice(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+		const missingJs = await SELF.fetch("https://example.com/does-not-exist-123.js");
+		expect(missingJs.status).toBe(404);
+		expect(await missingJs.text()).not.toContain("<!DOCTYPE html>");
+
+		const missingCss = await SELF.fetch("https://example.com/missing-style.css");
+		expect(missingCss.status).toBe(404);
+	});
+
+	it("runs full E2E API parity suite (auth, prayer lock, checklist, RBAC, PDF, quizzes, Q&A, CSV, backup)", async () => {
+		// 1. Health & CORS
+		const optRes = await SELF.fetch("https://example.com/api/health", { method: "OPTIONS" });
+		expect(optRes.status).toBe(204);
+		expect(optRes.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+		const health = await apiJson("/api/health");
+		expect(health.status).toBe(200);
+		expect((health.data as { status: string }).status).toBe("ok");
+
+		// 2. Batches
+		const batchesRes = await apiJson("/api/batches");
+		expect(batchesRes.status).toBe(200);
+		const batches = (batchesRes.data as { batches: Array<{ id: number; name: string }> }).batches;
+		expect(batches.length).toBeGreaterThanOrEqual(3);
+		const batch1Id = batches[0]!.id;
+		const batch2Id = batches[1]!.id;
+
+		// 3. Formatted mobile login for seeded demo student
+		const fmtLogin = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "01700-000001", password: "123456" },
+		});
+		expect(fmtLogin.status).toBe(200);
+		const fmtData = fmtLogin.data as { token: string; user: { contact: string } };
+		expect(fmtData.token).toBeTruthy();
+		expect(fmtData.user.contact).toBe("01700000001");
+
+		// /api/me & /api/auth/me + logout
+		const me1 = await apiJson("/api/auth/me", { token: fmtData.token });
+		expect(me1.status).toBe(200);
+		expect((me1.data as { user: { password_hash?: string } }).user.password_hash).toBeUndefined();
+		const lo = await apiJson("/api/auth/logout", { method: "POST", token: fmtData.token });
+		expect(lo.status).toBe(200);
+		const meAfter = await apiJson("/api/me", { token: fmtData.token });
+		expect(meAfter.status).toBe(401);
+
+		// 4. Registration requires OTP
+		const regFail = await apiJson("/api/auth/register", {
+			method: "POST",
+			body: {
+				name: "Tariqul Islam",
+				roll: "205",
+				batch_id: batch1Id,
+				contact: "tariqul@gmail.com",
+				password: "secret",
+			},
+		});
+		expect(regFail.status).toBe(400);
+
+		const otpRes = await apiJson("/api/auth/send-otp", {
+			method: "POST",
+			body: { contact: "tariqul@gmail.com" },
+		});
+		expect(otpRes.status).toBe(200);
+		const otp1 = (otpRes.data as { demo_otp: string }).demo_otp;
+		expect(otp1).toMatch(/^\d{6}$/);
+
+		const reg = await apiJson("/api/auth/register", {
+			method: "POST",
+			body: {
+				name: "Tariqul Islam",
+				roll: "205",
+				batch_id: batch1Id,
+				contact: "tariqul@gmail.com",
+				otp_code: otp1,
+				password: "secret",
+			},
+		});
+		expect(reg.status).toBe(201);
+		const sToken = (reg.data as { token: string }).token;
+
+		// Register second student (promoted to scholar later) and batch 2 student with CSV injection name
+		const otp2 = await apiJson("/api/auth/send-otp", {
+			method: "POST",
+			body: { contact: "scholar@gmail.com" },
+		});
+		const reg2 = await apiJson("/api/auth/register", {
+			method: "POST",
+			body: {
+				name: "Ustad Scholar",
+				roll: "206",
+				batch_id: batch1Id,
+				contact: "scholar@gmail.com",
+				otp_code: (otp2.data as { demo_otp: string }).demo_otp,
+				password: "secret",
+			},
+		});
+		expect(reg2.status).toBe(201);
+		const scholarUid = (reg2.data as { user: { id: number } }).user.id;
+		const scholarToken = (reg2.data as { token: string }).token;
+
+		const otp3 = await apiJson("/api/auth/send-otp", {
+			method: "POST",
+			body: { contact: "01811-223344" },
+		});
+		const reg3 = await apiJson("/api/auth/register", {
+			method: "POST",
+			body: {
+				name: "=CMD|'/C calc'!A0",
+				roll: "207",
+				batch_id: batch2Id,
+				contact: "01811-223344",
+				otp_code: (otp3.data as { demo_otp: string }).demo_otp,
+				password: "secret",
+			},
+		});
+		expect(reg3.status).toBe(201);
+		const b2Token = (reg3.data as { token: string }).token;
+
+		// 5. Prayer log + lock + server-side got_first_takbir + validation
+		const prayRes = await apiJson("/api/prayers/log", {
+			method: "POST",
+			token: sToken,
+			body: {
+				day_number: 1,
+				waqt: "fajr",
+				prayed_status: "jamaah_takbir",
+				got_first_takbir: 0,
+				prayed_time: "05:15",
+				dua_after: 1,
+				kalima_tasbih: 1,
+				description: "Alhamdulillah caught first takbir",
+			},
+		});
+		expect(prayRes.status).toBe(200);
+		expect((prayRes.data as { locked: boolean; got_first_takbir: number }).locked).toBe(true);
+		expect((prayRes.data as { got_first_takbir: number }).got_first_takbir).toBe(1);
+
+		const reSubmit = await apiJson("/api/prayers/log", {
+			method: "POST",
+			token: sToken,
+			body: { day_number: 1, waqt: "fajr", prayed_status: "missed" },
+		});
+		expect(reSubmit.status).toBe(403);
+
+		expect(
+			(
+				await apiJson("/api/prayers/log", {
+					method: "POST",
+					token: sToken,
+					body: { day_number: 2, waqt: "fajr", prayed_status: "invalid_status" },
+				})
+			).status,
+		).toBe(400);
+
+		expect(
+			(
+				await apiJson("/api/prayers/log", {
+					method: "POST",
+					token: sToken,
+					body: { day_number: "not_an_int", waqt: "fajr", prayed_status: "missed" },
+				})
+			).status,
+		).toBe(400);
+
+		const prayBn = await apiJson("/api/prayers/log", {
+			method: "POST",
+			token: sToken,
+			body: {
+				day_number: "২",
+				waqt: "dhuhr",
+				prayed_status: "missed",
+				got_first_takbir: 1,
+			},
+		});
+		expect(prayBn.status).toBe(200);
+		expect((prayBn.data as { got_first_takbir: number }).got_first_takbir).toBe(0);
+
+		expect(
+			(
+				await apiJson("/api/prayers/log", {
+					method: "POST",
+					token: sToken,
+					body: {
+						day_number: 2,
+						waqt: "asr",
+						prayed_status: "alone_ontime",
+						log_date: ["bad"],
+					},
+				})
+			).status,
+		).toBe(400);
+
+		const prayAlone = await apiJson("/api/prayers/log", {
+			method: "POST",
+			token: sToken,
+			body: {
+				day_number: 2,
+				waqt: "asr",
+				prayed_status: "alone_ontime",
+				got_first_takbir: 1,
+			},
+		});
+		expect(prayAlone.status).toBe(200);
+		expect((prayAlone.data as { got_first_takbir: number }).got_first_takbir).toBe(0);
+
+		// 6. Checklist, extras, prayer-times, summary, analytics, leaderboard
+		expect((await apiJson("/api/checklist/items")).status).toBe(200);
+		expect(
+			(
+				await apiJson("/api/checklist/log", {
+					method: "POST",
+					token: sToken,
+					body: {
+						month_number: 4,
+						day_of_month: 15,
+						item_id: 3,
+						completed: 1,
+						count_value: 100,
+						description: "Completed 100x Istighfar after Asr",
+					},
+				})
+			).status,
+		).toBe(200);
+		expect(
+			(
+				await apiJson("/api/checklist/log", {
+					method: "POST",
+					token: sToken,
+					body: { month_number: 1, day_of_month: 1, item_id: 99999, completed: 1 },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await apiJson("/api/extras/log", {
+					method: "POST",
+					token: sToken,
+					body: {
+						fasting_type: "mon_thu",
+						quran_pages: 4,
+						journal_note: "Alhamdulillah productive day",
+						sunnah_12: { fajr_2: 1, dhuhr_4: 1, dhuhr_2: 1 },
+						sadaqah_done: 1,
+						sadaqah_note: "Helped a neighbor",
+					},
+				})
+			).status,
+		).toBe(200);
+		expect(
+			(
+				await apiJson("/api/settings/prayer-times", {
+					method: "POST",
+					token: sToken,
+					body: {
+						prayer_times: {
+							fajr: "05:10",
+							dhuhr: "13:10",
+							asr: "16:20",
+							maghrib: "17:30",
+							isha: "19:25",
+						},
+					},
+				})
+			).status,
+		).toBe(200);
+		expect((await apiJson("/api/dashboard/summary", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/analytics/batch", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/leaderboard", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/prayers", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/checklist?month=4&day=15", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/extras", { token: sToken })).status).toBe(200);
+		expect((await apiJson("/api/notices", { token: sToken })).status).toBe(200);
+
+		// Malformed JSON and non-object JSON return 400
+		const badJson = await SELF.fetch("https://example.com/api/prayers/log", {
+			method: "POST",
+			headers: { Authorization: `Bearer ${sToken}`, "Content-Type": "application/json" },
+			body: "{bad",
+		});
+		expect(badJson.status).toBe(400);
+		const arrJson = await SELF.fetch("https://example.com/api/prayers/log", {
+			method: "POST",
+			headers: { Authorization: `Bearer ${sToken}`, "Content-Type": "application/json" },
+			body: "[]",
+		});
+		expect(arrJson.status).toBe(400);
+
+		// 7. Admin login, backup, optimize, student inspection & prayer override preservation
+		const adm = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "admin@firsttakbir.org", password: "admin123" },
+		});
+		expect(adm.status).toBe(200);
+		const admData = adm.data as { token: string; user: { id: number; role: string } };
+		expect(admData.user.role).toBe("admin");
+		const aToken = admData.token;
+		const adminUid = admData.user.id;
+
+		// Admin cannot self-demote
+		expect(
+			(
+				await apiJson(`/api/admin/users/${adminUid}/role`, {
+					method: "POST",
+					token: aToken,
+					body: { role: "student" },
+				})
+			).status,
+		).toBe(400);
+
+		const ov = await apiJson("/api/admin/overview", { token: aToken });
+		expect(ov.status).toBe(200);
+		const ovData = ov.data as {
+			summary: { total_students: number };
+			recent_reasons: unknown[];
+		};
+		expect(ovData.summary.total_students).toBeGreaterThanOrEqual(2);
+		expect(ovData.recent_reasons.length).toBeGreaterThanOrEqual(1);
+
+		const bkpJson = await apiJson("/api/admin/backup", { token: aToken });
+		expect(bkpJson.status).toBe(200);
+		expect((bkpJson.data as { tables: { users: unknown[] } }).tables.users.length).toBeGreaterThanOrEqual(
+			2,
+		);
+
+		const bkpSql = await apiJson("/api/admin/backup?format=sql", {
+			method: "POST",
+			token: aToken,
+			body: {},
+		});
+		expect(bkpSql.status).toBe(200);
+		expect(new TextDecoder().decode(bkpSql.data as ArrayBuffer)).toContain("INSERT OR REPLACE INTO");
+
+		const opt = await apiJson("/api/admin/optimize", {
+			method: "POST",
+			token: aToken,
+			body: {},
+		});
+		expect(opt.status).toBe(200);
+
+		const sts = await apiJson(`/api/admin/students?batch_id=${batch1Id}`, { token: aToken });
+		expect(sts.status).toBe(200);
+		const sid = (
+			sts.data as { students: Array<{ id: number; contact: string }> }
+		).students.find((s) => s.contact === "tariqul@gmail.com")!.id;
+
+		const detail = await apiJson(`/api/admin/students/${sid}`, { token: aToken });
+		expect(detail.status).toBe(200);
+		expect((detail.data as { prayers: unknown[]; checklist: unknown[] }).prayers.length).toBe(3);
+		expect((detail.data as { checklist: unknown[] }).checklist.length).toBe(1);
+
+		// Admin override omitting dua_after & kalima_tasbih preserves 1, 1
+		const ovPrayer = await apiJson(`/api/admin/students/${sid}/prayer`, {
+			method: "POST",
+			token: aToken,
+			body: {
+				day_number: 1,
+				waqt: "fajr",
+				prayed_status: "jamaah_late",
+				prayed_time: "05:22",
+				description: "Corrected by admin",
+			},
+		});
+		expect(ovPrayer.status).toBe(200);
+		expect((ovPrayer.data as { got_first_takbir: number }).got_first_takbir).toBe(0);
+
+		const detailAfter = await apiJson(`/api/admin/students/${sid}`, { token: aToken });
+		const fajrRow = (
+			detailAfter.data as {
+				prayers: Array<{
+					day_number: number;
+					waqt: string;
+					prayed_status: string;
+					dua_after: number;
+					kalima_tasbih: number;
+				}>;
+			}
+		).prayers.find((p) => p.day_number === 1 && p.waqt === "fajr")!;
+		expect(fajrRow.prayed_status).toBe("jamaah_late");
+		expect(fajrRow.dua_after).toBe(1);
+		expect(fajrRow.kalima_tasbih).toBe(1);
+
+		// 8. Scholar RBAC
+		expect(
+			(
+				await apiJson(`/api/admin/users/${scholarUid}/role`, {
+					method: "POST",
+					token: aToken,
+					body: { role: "scholar" },
+				})
+			).status,
+		).toBe(200);
+
+		expect((await apiJson("/api/admin/overview", { token: scholarToken })).status).toBe(200);
+		expect((await apiJson("/api/admin/students", { token: scholarToken })).status).toBe(200);
+		expect((await apiJson(`/api/admin/students/${sid}`, { token: scholarToken })).status).toBe(200);
+		expect((await apiJson("/api/admin/export", { token: scholarToken })).status).toBe(200);
+
+		expect(
+			(
+				await apiJson(`/api/admin/users/${sid}/role`, {
+					method: "POST",
+					token: scholarToken,
+					body: { role: "admin" },
+				})
+			).status,
+		).toBe(403);
+		expect((await apiJson("/api/admin/backup", { token: scholarToken })).status).toBe(403);
+		expect(
+			(await apiJson("/api/admin/optimize", { method: "POST", token: scholarToken, body: {} }))
+				.status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson(`/api/admin/students/${sid}/prayer`, {
+					method: "POST",
+					token: scholarToken,
+					body: { day_number: 1, waqt: "fajr", prayed_status: "missed" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/admin/batches", {
+					method: "POST",
+					token: scholarToken,
+					body: { name: "Rogue" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/admin/notices", {
+					method: "POST",
+					token: scholarToken,
+					body: { title_bn: "x", body_bn: "y" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/admin/feedback", {
+					method: "POST",
+					token: scholarToken,
+					body: { student_id: sid, message: "hi" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/admin/resources", {
+					method: "POST",
+					token: scholarToken,
+					body: { title_bn: "x" },
+				})
+			).status,
+		).toBe(403);
+
+		// 9. PDF resource upload (JSON base64 + multipart FormData) + batch restriction + quiz validation
+		const pdfBytes = new TextEncoder().encode("%PDF-1.4\n%test\n");
+		const pdfB64 = btoa("%PDF-1.4\n%test\n");
+		const resB2 = await apiJson("/api/admin/resources", {
+			method: "POST",
+			token: aToken,
+			body: {
+				title_bn: "ব্যাচ ২ পিডিএফ",
+				resource_type: "pdf",
+				batch_id: batch2Id,
+				file_name: "batch2.pdf",
+				file_base64: pdfB64,
+			},
+		});
+		expect(resB2.status).toBe(201);
+		const b2ResId = (resB2.data as { id: number }).id;
+
+		// Also test multipart upload
+		const fd = new FormData();
+		fd.append("title_bn", "মাল্টিপার্ট পিডিএফ");
+		fd.append("resource_type", "pdf");
+		fd.append("batch_id", "all");
+		fd.append("file", new File([pdfBytes], "multipart.pdf", { type: "application/pdf" }));
+		const mpRes = await SELF.fetch("https://example.com/api/admin/resources", {
+			method: "POST",
+			headers: { Authorization: `Bearer ${aToken}` },
+			body: fd,
+		});
+		expect(mpRes.status).toBe(201);
+		const mpJson = (await mpRes.json()) as { id: number };
+		const mpDl = await apiJson(`/api/resources/${mpJson.id}/download`, { token: sToken });
+		expect(mpDl.status).toBe(200);
+		expect(new TextDecoder().decode(mpDl.data as ArrayBuffer)).toContain("%PDF-1.4");
+
+		expect((await apiJson(`/api/resources/${b2ResId}/download`)).status).toBe(401);
+		expect((await apiJson(`/api/resources/${b2ResId}/download`, { token: sToken })).status).toBe(403);
+		const b2Dl = await apiJson(`/api/resources/${b2ResId}/download`, { token: b2Token });
+		expect(b2Dl.status).toBe(200);
+		expect(new TextDecoder().decode(b2Dl.data as ArrayBuffer)).toContain("%PDF-1.4");
+		const b2DlQuery = await apiJson(`/api/resources/${b2ResId}/download?token=${encodeURIComponent(b2Token)}`);
+		expect(b2DlQuery.status).toBe(200);
+
+		// Quiz validation
+		expect(
+			(
+				await apiJson("/api/admin/quizzes", {
+					method: "POST",
+					token: aToken,
+					body: { resource_id: b2ResId, title_bn: "Empty", questions: [] },
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await apiJson("/api/admin/quizzes", {
+					method: "POST",
+					token: aToken,
+					body: {
+						resource_id: b2ResId,
+						title_bn: "Bad Index",
+						questions: [{ question_bn: "Q?", options: ["A", "B"], correct_index: 5 }],
+					},
+				})
+			).status,
+		).toBe(400);
+		expect(
+			(
+				await apiJson("/api/admin/quizzes", {
+					method: "POST",
+					token: aToken,
+					body: {
+						resource_id: 999999,
+						title_bn: "Missing",
+						questions: [{ question_bn: "Q?", options: ["A", "B"], correct_index: 0 }],
+					},
+				})
+			).status,
+		).toBe(404);
+		expect(
+			(
+				await apiJson("/api/admin/quizzes", {
+					method: "POST",
+					token: aToken,
+					body: {
+						resource_id: b2ResId,
+						title_bn: "Null Opt",
+						questions: [{ question_bn: "Q?", options: ["A", null], correct_index: 0 }],
+					},
+				})
+			).status,
+		).toBe(400);
+
+		const b2Quiz = await apiJson("/api/admin/quizzes", {
+			method: "POST",
+			token: aToken,
+			body: {
+				resource_id: b2ResId,
+				title_bn: "ব্যাচ ২ কুইজ",
+				questions: [{ question_bn: "Q1", options: ["A", "B"], correct_index: 0 }],
+			},
+		});
+		expect(b2Quiz.status).toBe(201);
+		const b2QuizId = (b2Quiz.data as { quiz_id: number }).quiz_id;
+		expect((await apiJson(`/api/quizzes/${b2QuizId}`, { token: sToken })).status).toBe(403);
+		expect(
+			(
+				await apiJson(`/api/quizzes/${b2QuizId}/submit`, {
+					method: "POST",
+					token: sToken,
+					body: { answers: {} },
+				})
+			).status,
+		).toBe(403);
+
+		// 30-question quiz
+		const resPub = await apiJson("/api/admin/resources", {
+			method: "POST",
+			token: aToken,
+			body: { title_bn: "ক্লাস শিট ১", resource_type: "pdf", content_text: "PDF notes" },
+		});
+		const resPubId = (resPub.data as { id: number }).id;
+		const qs30 = Array.from({ length: 30 }, (_, i) => ({
+			question_bn: `প্রশ্ন ${i + 1}`,
+			options: ["A", "B", "C", "D"],
+			correct_index: 0,
+		}));
+		const qCreated = await apiJson("/api/admin/quizzes", {
+			method: "POST",
+			token: aToken,
+			body: { resource_id: resPubId, title_bn: "৩০ প্রশ্নের কুইজ", questions: qs30 },
+		});
+		expect(qCreated.status).toBe(201);
+		const qid30 = (qCreated.data as { quiz_id: number }).quiz_id;
+
+		const qData = await apiJson(`/api/quizzes/${qid30}`, { token: sToken });
+		expect(qData.status).toBe(200);
+		const qList = (qData.data as { questions: Array<{ id: number; correct_index?: number }> })
+			.questions;
+		expect(qList.length).toBe(30);
+		expect(qList[0]!.correct_index).toBeUndefined();
+
+		const ans: Record<string, number> = {};
+		for (const q of qList) ans[String(q.id)] = 0;
+		const graded = await apiJson(`/api/quizzes/${qid30}/submit`, {
+			method: "POST",
+			token: sToken,
+			body: { answers: ans },
+		});
+		expect(graded.status).toBe(200);
+		expect((graded.data as { score: number; total_questions: number }).score).toBe(30);
+
+		// 10. Q&A, duas, notices, delete & CSV injection
+		const qaNew = await apiJson("/api/qa", {
+			method: "POST",
+			token: sToken,
+			body: {
+				title: "তাকবীরে উলা কখন পাওয়া হয়?",
+				question_text: "রুকুর আগে পেলে কি হবে?",
+			},
+		});
+		expect(qaNew.status).toBe(201);
+		const qaId = (qaNew.data as { id: number }).id;
+		expect(
+			(
+				await apiJson(`/api/admin/qa/${qaId}/answer`, {
+					method: "POST",
+					token: scholarToken,
+					body: {
+						answer_text: "ইমামের তাকবীরে তাহরিমার সাথে শুরু করলে পূর্ণ তাকবীরে উলা পাওয়া যায়।",
+						scholar_verified: true,
+					},
+				})
+			).status,
+		).toBe(200);
+
+		const duasRes = await apiJson("/api/duas");
+		expect(duasRes.status).toBe(200);
+		expect((duasRes.data as { duas: unknown[] }).duas.length).toBeGreaterThanOrEqual(9);
+
+		const hadithRes = await apiJson("/api/hadith-of-the-day");
+		expect(hadithRes.status).toBe(200);
+		expect((hadithRes.data as { hadith: unknown }).hadith).toBeTruthy();
+
+		expect(
+			(
+				await apiJson("/api/admin/batches", {
+					method: "POST",
+					token: aToken,
+					body: { name: "Batch-01 (তাকবীর)" },
+				})
+			).status,
+		).toBe(409);
+
+		expect(
+			(
+				await apiJson("/api/admin/feedback", {
+					method: "POST",
+					token: aToken,
+					body: { student_id: sid, message: "Keep going!" },
+				})
+			).status,
+		).toBe(201);
+		const fbRes = await apiJson("/api/feedback", { token: sToken });
+		expect(fbRes.status).toBe(200);
+		expect((fbRes.data as { feedback: unknown[] }).feedback.length).toBe(1);
+
+		expect(
+			(
+				await apiJson("/api/admin/notices", {
+					method: "POST",
+					token: aToken,
+					body: { batch_id: 0, title_bn: "Bad Batch", body_bn: "Body" },
+				})
+			).status,
+		).toBe(400);
+
+		const noticeRes = await apiJson("/api/admin/notices", {
+			method: "POST",
+			token: aToken,
+			body: { title_bn: "টেস্ট নোটিশ", body_bn: "বিস্তারিত" },
+		});
+		expect(noticeRes.status).toBe(201);
+		const noticeId = (noticeRes.data as { id: number }).id;
+
+		expect(
+			(
+				await apiJson(`/api/admin/notices/${noticeId}`, {
+					method: "DELETE",
+					token: scholarToken,
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(await apiJson(`/api/admin/notices/${noticeId}`, { method: "DELETE", token: aToken })).status,
+		).toBe(200);
+		expect(
+			(
+				await apiJson(`/api/admin/resources/${b2ResId}`, {
+					method: "DELETE",
+					token: scholarToken,
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(await apiJson(`/api/admin/resources/${b2ResId}`, { method: "DELETE", token: aToken })).status,
+		).toBe(200);
+		expect((await apiJson(`/api/resources/${b2ResId}/download`, { token: b2Token })).status).toBe(
+			404,
+		);
+
+		const csvRes = await apiJson("/api/admin/export/csv", { token: aToken });
+		expect(csvRes.status).toBe(200);
+		const csvText = new TextDecoder().decode(csvRes.data as ArrayBuffer);
+		expect(csvText).toContain("Tariqul Islam");
+		expect(csvText).toContain("'=CMD|'/C calc'!A0");
+
+		expect(
+			(await apiJson(`/api/admin/qa/${qaId}`, { method: "DELETE", token: scholarToken })).status,
+		).toBe(200);
+	});
+});
