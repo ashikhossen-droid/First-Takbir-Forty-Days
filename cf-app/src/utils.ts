@@ -177,7 +177,7 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 async function derivePbkdf2Hex(
 	password: string,
 	salt: string,
-	iterations = 120000,
+	iterations = 100000,
 ): Promise<string> {
 	const encoder = new TextEncoder();
 	const keyMaterial = await crypto.subtle.importKey(
@@ -202,7 +202,7 @@ async function derivePbkdf2Hex(
 
 export async function hashPassword(password: string, salt?: string): Promise<string> {
 	const useSalt = salt ?? randomHex(16);
-	const digest = await derivePbkdf2Hex(password, useSalt, 120000);
+	const digest = await derivePbkdf2Hex(password, useSalt, 100000);
 	return `${useSalt}$${digest}`;
 }
 
@@ -212,14 +212,16 @@ export async function verifyPassword(password: string, stored: string): Promise<
 	if (parts.length === 2) {
 		const [salt, expectedHash] = parts;
 		if (!salt || !expectedHash) return false;
-		const derived = await derivePbkdf2Hex(password, salt, 120000);
+		const derived = await derivePbkdf2Hex(password, salt, 100000);
 		return timingSafeEqualHex(derived, expectedHash.toLowerCase());
 	}
 	if (parts.length === 4 && parts[0] === "pbkdf2_sha256") {
 		const iters = Number.parseInt(parts[1]!, 10);
 		const salt = parts[2]!;
 		const expectedHash = parts[3]!;
-		if (!Number.isInteger(iters) || iters <= 0 || !salt || !expectedHash) return false;
+		if (!Number.isInteger(iters) || iters <= 0 || iters > 100000 || !salt || !expectedHash) {
+			return false;
+		}
 		const derived = await derivePbkdf2Hex(password, salt, iters);
 		return timingSafeEqualHex(derived, expectedHash.toLowerCase());
 	}

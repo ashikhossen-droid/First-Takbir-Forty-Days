@@ -495,13 +495,28 @@ const HADITH_SEED: Array<[string, string, string, string]> = [
 	],
 ];
 
-const ADMIN_SEED_HASH =
+const LEGACY_ADMIN_SEED_HASH =
 	"a1b2c3d4e5f60718293a4b5c6d7e8f90$bc716e6536d904bbd6a0b76342bf95a5c1284531a4c7dc9916903fec9cb22857";
-const STUDENT_SEED_HASH =
+const LEGACY_STUDENT_SEED_HASH =
 	"1f2e3d4c5b6a798897a6b5c4d3e2f100$b3c472369b23a2534a22e059c9ad960d40c6a71cf655735b99749cfb9f26f742";
+const ADMIN_SEED_HASH =
+	"a1b2c3d4e5f60718293a4b5c6d7e8f90$db3ef93c37169e5239c3959a8a624eecbd5968432e32299f71551e75b5060036";
+const STUDENT_SEED_HASH =
+	"1f2e3d4c5b6a798897a6b5c4d3e2f100$759554443cb9e0c4e08d7c8adc157dac769b06fce2ab23b3157a292d9fc6ce23";
 
 let seededDone = false;
 let seededPromise: Promise<void> | null = null;
+
+async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
+	await db.batch([
+		db
+			.prepare("UPDATE users SET password_hash = ? WHERE contact = 'admin@firsttakbir.org' AND password_hash = ?")
+			.bind(ADMIN_SEED_HASH, LEGACY_ADMIN_SEED_HASH),
+		db
+			.prepare("UPDATE users SET password_hash = ? WHERE contact = '01700000001' AND password_hash = ?")
+			.bind(STUDENT_SEED_HASH, LEGACY_STUDENT_SEED_HASH),
+	]);
+}
 
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
@@ -530,6 +545,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			(nCnt?.cnt ?? 0) > 0 &&
 			chunkTbl?.name
 		) {
+			await migrateLegacySeedHashes(db);
 			seededDone = true;
 			return;
 		}
