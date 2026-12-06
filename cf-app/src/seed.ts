@@ -396,10 +396,10 @@ const DUAS_SEED: Array<
 		"সকাল-সন্ধ্যার সাইয়্যেদুল ইস্তেগফার",
 		"Sayyidul Istighfar (Morning & Evening)",
 		"morning_evening",
-		"اَللّٰهُمَّ أَنْتَ رَبِّيْ لَا إِلٰهَ إِلَّا أَنْتَ خَلَقْتَنِيْ وَأَنَا عَبْدُكَ وَأَنَا عَلٰى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ",
-		"আল্লাহুম্মা আনতা রব্বী লা ইলাহা ইল্লা আনতা খালাক্বতানী ওয়া আনা আবদুকা ওয়া আনা আলা আহদিকা ওয়া ওয়া'দিকা মাসতাত্বা'তু...",
-		"হে আল্লাহ! তুমিই আমার প্রতিপালক। তুমি ছাড়া কোনো ইলাহ নেই। তুমি আমাকে সৃষ্টি করেছ এবং আমি তোমারই বান্দা।",
-		"O Allah, You are my Lord, none has the right to be worshipped except You. You created me and I am Your servant.",
+		"اَللّٰهُمَّ أَنْتَ رَبِّيْ لَا إِلٰهَ إِلَّا أَنْتَ، خَلَقْتَنِيْ وَأَنَا عَبْدُكَ، وَأَنَا عَلٰى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوْذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوْءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوْءُ بِذَنْبِيْ فَاغْفِرْ لِيْ فَإِنَّهُ لَا يَغْفِرُ الذُّنُوْبَ إِلَّا أَنْتَ",
+		"আল্লাহুম্মা আনতা রব্বী লা ইলাহা ইল্লা আনতা, খালাক্বতানী ওয়া আনা আবদুকা, ওয়া আনা আলা আহদিকা ওয়া ওয়া'দিকা মাসতাত্বা'তু, আঊযু বিকা মিন শাররি মা স্বানা'তু, আবূউ লাকা বিনি'মাতিকা আলাইয়্যা, ওয়া আবূউ বিযাম্বী ফাগফির লী, ফাইন্নাহু লা ইয়াগফিরুয যুনূবা ইল্লা আনতা।",
+		"হে আল্লাহ! তুমিই আমার প্রতিপালক। তুমি ছাড়া কোনো সত্য ইলাহ নেই। তুমি আমাকে সৃষ্টি করেছ এবং আমি তোমারই বান্দা। আমি আমার সাধ্যমতো তোমার প্রতিশ্রুতি ও অঙ্গীকারের ওপর অটল আছি। আমার কৃতকর্মের অনিষ্ট থেকে তোমার আশ্রয় চাই। আমার প্রতি তোমার নিয়ামতের স্বীকৃতি দিচ্ছি এবং আমার গুনাহও স্বীকার করছি; অতএব আমাকে ক্ষমা করো। নিশ্চয়ই তুমি ছাড়া গুনাহ ক্ষমা করার কেউ নেই।",
+		"O Allah, You are my Lord, none has the right to be worshipped except You. You created me and I am Your servant, and I abide by Your covenant and promise as best I can. I seek refuge in You from the evil of what I have done. I acknowledge Your favor upon me and I acknowledge my sin, so forgive me, for verily none can forgive sins except You.",
 		"সকাল ও সন্ধ্যায়",
 		"Morning & Evening",
 	],
@@ -407,7 +407,7 @@ const DUAS_SEED: Array<
 		"সালাতের পরের তাসবিহ ও আয়াতুল কুরসি",
 		"Post-Salah Tasbih & Ayatul Kursi",
 		"after_salah",
-		"أَسْتَغْفِرُ اللّٰهَ (৩ বার) • اَللّٰهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ",
+		"أَسْتَغْفِرُ اللّٰهَ، أَسْتَغْفِرُ اللّٰهَ، أَسْتَغْفِرُ اللّٰهَ، اَللّٰهُمَّ أَنْتَ السَّلَامُ وَمِنْكَ السَّلَامُ، تَبَارَكْتَ يَا ذَا الْجَلَالِ وَالْإِكْرَامِ",
 		"আসতাগফিরুল্লাহ (৩ বার), আল্লাহুম্মা আনতাস সালামু ওয়া মিনকাস সালাম, তাবারাকতা ইয়া যাল জালালি ওয়াল ইকরাম।",
 		"আমি আল্লাহর কাছে ক্ষমা চাই। হে আল্লাহ, তুমিই শান্তি ও নিরাপত্তার উৎস, তোমার থেকেই শান্তি আসে। এরপর সুবহানাল্লাহ ৩৩, আলহামদুলিল্লাহ ৩৩, আল্লাহু আকবার ৩৪ বার ও আয়াতুল কুরসি।",
 		"I seek forgiveness from Allah (3x). O Allah, You are Peace and from You comes peace. Followed by Tasbih Fatimi (33/33/34) and Ayatul Kursi.",
@@ -429,10 +429,10 @@ const DUAS_SEED: Array<
 		"খাওয়ার শুরু ও শেষের দোয়া",
 		"Dua Before & After Eating",
 		"eating",
-		"بِسْمِ اللّٰهِ وَعَلٰى بَرَكَةِ اللّٰهِ • اَلْحَمْدُ لِلّٰهِ الَّذِيْ أَطْعَمَنَا وَسَقَانَا وَجَعَلَنَا مُسْلِمِيْنَ",
-		"বিসমিল্লাহি ওয়া আলা বারাকাতিল্লাহ। শেষে: আলহামদুলিল্লাহিল্লাযী আত্আমানা ওয়া সাক্বানা ওয়া জাআলানা মুসলিমীন।",
-		"আল্লাহর নামে ও তাঁর বরকতে শুরু করছি। সমস্ত প্রশংসা আল্লাহর, যিনি আমাদের খাইয়েছেন, পান করিয়েছেন এবং মুসলিম বানিয়েছেন।",
-		"In the name of Allah and with the blessings of Allah. Praise be to Allah who fed us, gave us drink, and made us Muslims.",
+		"بِسْمِ اللّٰهِ • اَلْحَمْدُ لِلّٰهِ الَّذِيْ أَطْعَمَنِيْ هٰذَا وَرَزَقَنِيْهِ مِنْ غَيْرِ حَوْلٍ مِنِّيْ وَلَا قُوَّةٍ",
+		"শুরুতে: বিসমিল্লাহি। শেষে: আলহামদুলিল্লাহিল্লাযী আত্আমানী হাযা ওয়া রাযাক্বানীহি মিন গাইরি হাওলিম মিন্নী ওয়া লা কুওয়্যাহ।",
+		"আল্লাহর নামে (শুরু করছি)। সমস্ত প্রশংসা আল্লাহর, যিনি আমাকে এই খাদ্য খাইয়েছেন এবং আমার কোনো শক্তি ও সামর্থ্য ছাড়াই আমাকে তা রিজিক হিসেবে দান করেছেন।",
+		"In the name of Allah. Praise be to Allah who has fed me this and provided it for me without any might or power on my part.",
 		"খাওয়ার শুরুতে ও শেষে",
 		"Before & After Meals",
 	],
@@ -589,6 +589,18 @@ const STUDENT_SEED_HASH =
 let seededDone = false;
 let seededPromise: Promise<void> | null = null;
 
+async function ensureCleanDuaSeedRows(db: D1Database): Promise<void> {
+	await db.batch(
+		DUAS_SEED.slice(0, 4).map((d) =>
+			db
+				.prepare(
+					"UPDATE duas SET arabic_text = ?, transliteration_bn = ?, meaning_bn = ?, meaning_en = ? WHERE title_bn = ? AND arabic_text != ?",
+				)
+				.bind(d[3], d[4], d[5], d[6], d[0], d[3]),
+		),
+	);
+}
+
 async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 	await db.batch([
 		db
@@ -640,6 +652,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			reqAppCol !== null
 		) {
 			await migrateLegacySeedHashes(db);
+			await ensureCleanDuaSeedRows(db);
 			seededDone = true;
 			return;
 		}
@@ -712,6 +725,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			),
 		);
 	}
+	await ensureCleanDuaSeedRows(db);
 
 	const existingHadithRows = await db.prepare("SELECT text_bn FROM hadiths").all<{ text_bn: string }>();
 	const existingHadithTexts = new Set((existingHadithRows.results ?? []).map((r) => r.text_bn));

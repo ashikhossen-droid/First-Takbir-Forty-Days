@@ -37,6 +37,7 @@
   --accent-primary-btn: var(--p-emerald-600);
   --accent-primary-soft: var(--p-emerald-100);
   --accent-gold: #8a610c;
+  --accent-gold-hover: #704d08;
   --accent-gold-pill: #7a5308;
   --accent-gold-soft: var(--p-gold-100);
   --btn-gold-text: #ffffff;
@@ -68,6 +69,7 @@
   --accent-primary-btn: #107c59;
   --accent-primary-soft: rgba(52, 211, 153, 0.14);
   --accent-gold: #e0ab48;
+  --accent-gold-hover: #ebb95d;
   --accent-gold-pill: #e0ab48;
   --accent-gold-soft: rgba(224, 171, 72, 0.14);
   --btn-gold-text: #111827;
@@ -304,11 +306,11 @@ textarea {
   transition: background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui), transform 120ms var(--ease-ui);
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--bg-subtle);
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 
@@ -318,14 +320,23 @@ textarea {
   color: #ffffff;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled),
+.btn-primary:active:not(:disabled) {
   background: var(--accent-primary-hover);
   border-color: var(--accent-primary-hover);
+  color: #ffffff;
 }
 
 .btn-gold {
   background: var(--accent-gold);
   border-color: var(--accent-gold);
+  color: var(--btn-gold-text);
+}
+
+.btn-gold:hover:not(:disabled),
+.btn-gold:active:not(:disabled) {
+  background: var(--accent-gold-hover);
+  border-color: var(--accent-gold-hover);
   color: var(--btn-gold-text);
 }
 
@@ -893,11 +904,13 @@ textarea {
   #auth-view,
   #student-banner,
   #panel-checklist,
+  #panel-quran,
   #panel-library,
   #panel-community,
   #panel-takbir > *:not(#report-40-section),
   #toast-el,
-  #install-modal {
+  #install-modal,
+  #profile-modal {
     display: none !important;
   }
   #report-40-section {

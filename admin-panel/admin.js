@@ -22,6 +22,7 @@
     resources: [],
     quizAttempts: [],
     qa: [],
+    notices: [],
     attendanceData: { date: "", sessions: [], attendance: [] },
     batchSummaryData: null,
   };
@@ -320,6 +321,7 @@
     $("lbl-notice-title").textContent = bn ? "নোটিশের শিরোনাম" : "Notice Title";
     $("lbl-notice-body").textContent = bn ? "বিস্তারিত" : "Details";
     $("btn-send-notice").textContent = bn ? "নোটিশ পাঠান" : "Send Notice";
+    if ($("lbl-published-notices")) $("lbl-published-notices").textContent = bn ? "প্রকাশিত নোটিশসমূহ" : "Published Notices";
     $("lbl-qa-panel").textContent = bn ? "উস্তাদ ও স্কলার প্রশ্নোত্তর প্যানেল" : "Ustad & Scholar Q&A Panel";
 
     if ($("lbl-adm-create-user")) $("lbl-adm-create-user").textContent = bn ? "নতুন অ্যাডমিন / স্কলার / শিক্ষার্থী যোগ করুন" : "Add New Admin / Scholar / Student";
@@ -485,7 +487,7 @@
           </div>
           <div style="display:flex; gap:8px;">
             <button type="button" class="btn btn-sm btn-primary approve-student-btn" data-sid="${st.id}" data-status="approved">${bn ? "অনুমোদন দিন" : "Accept"}</button>
-            <button type="button" class="btn btn-sm reject-student-btn" data-sid="${st.id}" data-status="rejected" style="border-color:#b91c1c; color:#b91c1c;">${bn ? "বাতিল" : "Reject"}</button>
+            <button type="button" class="btn btn-sm reject-student-btn" data-sid="${st.id}" data-status="rejected" style="border-color:var(--status-danger); color:var(--status-danger);">${bn ? "বাতিল" : "Reject"}</button>
           </div>
         </div>`
         )
@@ -917,6 +919,44 @@
     });
   }
 
+  function renderAdminNotices() {
+    const box = $("admin-notices-list");
+    if (!box) return;
+    const bn = state.lang === "bn";
+    if (!state.notices.length) {
+      box.innerHTML = `<p class="brand-subtitle">${bn ? "এখনো কোনো নোটিশ প্রকাশিত হয়নি।" : "No notices published yet."}</p>`;
+      return;
+    }
+    box.innerHTML = state.notices
+      .map(
+        (n) => `
+      <div class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong>${escapeHtml(bn ? n.title_bn : n.title_en)}</strong>
+          <span class="pill gold">${escapeHtml(n.batch_name || (bn ? "সব ব্যাচ" : "All Batches"))}</span>
+        </div>
+        <p style="margin:0; color:var(--text-secondary);">${escapeHtml(bn ? n.body_bn : n.body_en)}</p>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <small class="brand-subtitle">${escapeHtml(n.created_at || "")}</small>
+          <button type="button" class="btn btn-sm adm-del-notice-btn" data-nid="${n.id}" style="border-color:var(--status-danger); color:var(--status-danger);">${bn ? "মুছুন" : "Delete"}</button>
+        </div>
+      </div>`
+      )
+      .join("");
+
+    box.querySelectorAll(".adm-del-notice-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/notices/${btn.dataset.nid}`, { method: "DELETE" });
+          showToast(bn ? "নোটিশ মুছে ফেলা হয়েছে" : "Notice deleted");
+          await loadAdminData(true);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+  }
+
   function renderAdminAttendance() {
     const bn = state.lang === "bn";
     const data = state.attendanceData || { sessions: [], attendance: [] };
@@ -1054,6 +1094,7 @@
     if (state.selectedStudentDetail) renderStudentInspector();
     renderBatchSummary();
     renderResourcesAndQuizzes();
+    renderAdminNotices();
     renderQA(forceQA);
   }
 
@@ -1074,7 +1115,7 @@
     if ($("sum-end-date") && !$("sum-end-date").value) $("sum-end-date").value = today;
     const attBid = $("att-batch")?.value || "all";
     const attDt = $("att-date")?.value || today;
-    const [meRes, ov, st, res, qa, att, clsAtt, itemsRes] = await Promise.all([
+    const [meRes, ov, st, res, qa, att, clsAtt, itemsRes, noticesRes] = await Promise.all([
       api("/api/me"),
       api("/api/admin/overview"),
       api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
@@ -1083,6 +1124,7 @@
       api("/api/admin/quiz-attempts"),
       api(`/api/admin/attendance?batch_id=${encodeURIComponent(attBid)}&date=${encodeURIComponent(attDt)}`),
       state.checklistItems.length ? Promise.resolve({ items: state.checklistItems }) : api("/api/checklist/items"),
+      api("/api/notices"),
     ]);
     state.user = meRes.user || state.user;
     state.batches = ov.batches || [];
@@ -1092,6 +1134,7 @@
     state.students = st.students || [];
     state.resources = res.resources || [];
     state.qa = qa.questions || [];
+    state.notices = noticesRes.notices || [];
     state.quizAttempts = att.attempts || [];
     state.attendanceData = clsAtt || state.attendanceData;
     state.checklistItems = itemsRes.items || state.checklistItems;
@@ -1131,16 +1174,17 @@
     });
     $("theme-toggle").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
-      if ($("lbl-adm-create-user")) $("lbl-adm-create-user").textContent = bn ? "নতুন অ্যাডমিন / স্কলার / শিক্ষার্থী যোগ করুন" : "Add New Admin / Scholar / Student";
-    if ($("lbl-cu-name")) $("lbl-cu-name").textContent = bn ? "পূর্ণ নাম" : "Full Name";
-    if ($("lbl-cu-contact")) $("lbl-cu-contact").textContent = bn ? "জিমেইল / মোবাইল নম্বর" : "Gmail / Mobile";
-    if ($("lbl-cu-pw")) $("lbl-cu-pw").textContent = bn ? "পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "Password (min 4 chars)";
-    if ($("lbl-cu-role")) $("lbl-cu-role").textContent = bn ? "ভূমিকা (Role)" : "Role";
-    if ($("lbl-cu-batch")) $("lbl-cu-batch").textContent = bn ? "ব্যাচ" : "Batch";
-    if ($("lbl-cu-roll")) $("lbl-cu-roll").textContent = bn ? "আইডি / রোল" : "ID / Roll";
-    if ($("btn-cu-submit")) $("btn-cu-submit").textContent = bn ? "নতুন অ্যাকাউন্ট তৈরি করুন" : "Create Account";
+      const isBn = bn();
+      if ($("lbl-adm-create-user")) $("lbl-adm-create-user").textContent = isBn ? "নতুন অ্যাডমিন / স্কলার / শিক্ষার্থী যোগ করুন" : "Add New Admin / Scholar / Student";
+      if ($("lbl-cu-name")) $("lbl-cu-name").textContent = isBn ? "পূর্ণ নাম" : "Full Name";
+      if ($("lbl-cu-contact")) $("lbl-cu-contact").textContent = isBn ? "জিমেইল / মোবাইল নম্বর" : "Gmail / Mobile";
+      if ($("lbl-cu-pw")) $("lbl-cu-pw").textContent = isBn ? "পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "Password (min 4 chars)";
+      if ($("lbl-cu-role")) $("lbl-cu-role").textContent = isBn ? "ভূমিকা (Role)" : "Role";
+      if ($("lbl-cu-batch")) $("lbl-cu-batch").textContent = isBn ? "ব্যাচ" : "Batch";
+      if ($("lbl-cu-roll")) $("lbl-cu-roll").textContent = isBn ? "আইডি / রোল" : "ID / Roll";
+      if ($("btn-cu-submit")) $("btn-cu-submit").textContent = isBn ? "নতুন অ্যাকাউন্ট তৈরি করুন" : "Create Account";
 
-    applyTheme();
+      applyTheme();
     });
     document.querySelectorAll("[data-atab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.atab));
@@ -1176,7 +1220,13 @@
       state.token = "";
       state.user = null;
       state.pendingAvatarUrl = undefined;
+      state.batchSummaryData = null;
+      state.selectedStudentDetail = null;
+      state.notices = [];
       localStorage.removeItem("ft_admin_token");
+      if ($("student-inspector")) $("student-inspector").classList.add("hidden");
+      if ($("batch-summary-wrap")) $("batch-summary-wrap").innerHTML = "";
+      if ($("batch-summary-meta")) $("batch-summary-meta").textContent = "";
       $("admin-login-view").classList.remove("hidden");
       $("admin-app-view").classList.add("hidden");
       $("admin-logout-btn").classList.add("hidden");
@@ -1706,6 +1756,7 @@
         });
         $("notice-form").reset();
         showToast(bn() ? "নোটিশ পাঠানো হয়েছে" : "Notice sent");
+        await loadAdminData(true);
       } catch (err) {
         showToast(err.message);
       }
@@ -1732,7 +1783,13 @@
       });
     }
     if ($("btn-print-summary")) {
-      $("btn-print-summary").addEventListener("click", () => window.print());
+      $("btn-print-summary").addEventListener("click", () => {
+        document.body.classList.add("printing-summary");
+        const cleanup = () => document.body.classList.remove("printing-summary");
+        window.addEventListener("afterprint", cleanup, { once: true });
+        window.print();
+        setTimeout(cleanup, 1500);
+      });
     }
     if ($("btn-csv-summary")) {
       $("btn-csv-summary").addEventListener("click", () => {
@@ -1846,7 +1903,13 @@
         loadAdminData().catch((err) => {
           if (err && err.status === 401) {
             state.token = "";
+            state.user = null;
+            state.batchSummaryData = null;
+            state.selectedStudentDetail = null;
+            state.notices = [];
             localStorage.removeItem("ft_admin_token");
+            if ($("student-inspector")) $("student-inspector").classList.add("hidden");
+            if ($("batch-summary-wrap")) $("batch-summary-wrap").innerHTML = "";
             $("admin-login-view").classList.remove("hidden");
             $("admin-app-view").classList.add("hidden");
             $("admin-logout-btn").classList.add("hidden");

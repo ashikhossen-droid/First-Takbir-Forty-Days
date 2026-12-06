@@ -378,6 +378,9 @@ def main():
 
             st, _, ov = req(base_url, "/api/admin/overview", token=a_token)
             assert st == 200 and ov["summary"]["total_students"] >= 2 and len(ov["recent_reasons"]) >= 1
+            assert all("require_approval" in b for b in ov["batches"])
+            b2_ov = next(b for b in ov["batches"] if b["id"] == batch2_id)
+            assert b2_ov["require_approval"] == 0
 
             st, _, bkp_bytes = req(base_url, "/api/admin/backup", token=a_token)
             assert st == 200 and bkp_bytes.startswith(b"SQLite format 3")
@@ -800,15 +803,45 @@ def main():
             st, _, adm2_login = req(base_url, "/api/auth/login", method="POST", body={"contact": "adm2@gmail.com", "password": "adm2pass"})
             assert st == 200 and adm2_login["user"]["role"] == "admin"
 
-            # TTS validation + Zakat live Nisab endpoint
+            # TTS + Qari/Dua audio validation + clean Duas + admin notices + Zakat live Nisab
             expect_http_error(400, base_url, "/api/tts?q=")
+            expect_http_error(400, base_url, "/api/qari-audio?qari=unknown&surah=1&ayah=1")
+            expect_http_error(400, base_url, "/api/qari-audio?qari=husary&surah=115&ayah=1")
+            expect_http_error(400, base_url, "/api/dua-audio?id=0")
+            expect_http_error(400, base_url, "/api/dua-audio?id=301")
+
+            st, _, duas_res = req(base_url, "/api/duas")
+            assert st == 200 and len(duas_res["duas"]) >= 12
+            assert "فَاغْفِرْ لِيْ" in duas_res["duas"][0]["arabic_text"]
+            assert "(৩ বার)" not in duas_res["duas"][1]["arabic_text"]
+            assert "أَطْعَمَنِيْ" in duas_res["duas"][3]["arabic_text"]
+
+            # Admin sees batch-specific notices across batches and can delete them
+            st, _, b2_notice = req(
+                base_url,
+                "/api/admin/notices",
+                method="POST",
+                token=a_token,
+                body={"batch_id": batch2_id, "title_bn": "ব্যাচ ২ নোটিশ", "body_bn": "বিস্তারিত"},
+            )
+            assert st == 201
+            st, _, adm_notices = req(base_url, "/api/notices", token=a_token)
+            assert st == 200 and any(n["id"] == b2_notice["id"] for n in adm_notices["notices"])
+            st, _, _ = req(base_url, f"/api/admin/notices/{b2_notice['id']}", method="DELETE", token=a_token)
+            assert st == 200
+
             st, _, nisab = req(base_url, "/api/zakat/nisab")
             assert st == 200 and nisab["silver_595g_bdt"] > 0 and nisab["gold_87g_bdt"] > 0
 
+            # Reset-data clears prayers, quizzes, AND class_attendance
+            st, _, att_before_reset = req(base_url, "/api/attendance/today", token=s_token_3)
+            assert st == 200 and att_before_reset["attendance"] is not None
             st, _, _ = req(base_url, f"/api/admin/students/{sid}/reset-data", method="POST", token=a_token, body={})
             assert st == 200
             st, _, insp_after_reset = req(base_url, f"/api/admin/students/{sid}", token=a_token)
             assert st == 200 and len(insp_after_reset["prayers"]) == 0 and len(insp_after_reset["quiz_attempts"]) == 0
+            st, _, att_after_reset = req(base_url, "/api/attendance/today", token=s_token_3)
+            assert st == 200 and att_after_reset["attendance"] is None
 
             expect_http_error(403, base_url, f"/api/admin/students/{sid}", method="DELETE", token=scholar_token)
             st, _, _ = req(base_url, f"/api/admin/students/{sid}", method="DELETE", token=a_token)

@@ -480,17 +480,21 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		const ov = await apiJson("/api/admin/overview", { token: aToken });
 		expect(ov.status).toBe(200);
 		const ovData = ov.data as {
+			batches: Array<{ id: number; require_approval?: number }>;
 			summary: { total_students: number };
 			recent_reasons: unknown[];
 		};
 		expect(ovData.summary.total_students).toBeGreaterThanOrEqual(2);
 		expect(ovData.recent_reasons.length).toBeGreaterThanOrEqual(1);
+		expect(ovData.batches.every((b) => typeof b.require_approval === "number")).toBe(true);
+		expect(ovData.batches.find((b) => b.id === batch2Id)?.require_approval).toBe(0);
 
 		const bkpJson = await apiJson("/api/admin/backup", { token: aToken });
 		expect(bkpJson.status).toBe(200);
-		expect((bkpJson.data as { tables: { users: unknown[] } }).tables.users.length).toBeGreaterThanOrEqual(
-			2,
-		);
+		const bkpTables = (bkpJson.data as { tables: Record<string, unknown[]> }).tables;
+		expect(bkpTables.users.length).toBeGreaterThanOrEqual(2);
+		expect(Array.isArray(bkpTables.class_sessions)).toBe(true);
+		expect(Array.isArray(bkpTables.class_attendance)).toBe(true);
 
 		const bkpSql = await apiJson("/api/admin/backup?format=sql", {
 			method: "POST",
@@ -1136,13 +1140,41 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect(adm2Login.status).toBe(200);
 		expect((adm2Login.data as { user: { role: string } }).user.role).toBe("admin");
 
-		// TTS validation + Zakat live Nisab endpoint
+		// TTS + Qari/Dua audio validation + clean Duas + admin notices + Zakat live Nisab
 		expect((await apiJson("/api/tts?q=")).status).toBe(400);
+		expect((await apiJson("/api/qari-audio?qari=unknown&surah=1&ayah=1")).status).toBe(400);
+		expect((await apiJson("/api/qari-audio?qari=husary&surah=115&ayah=1")).status).toBe(400);
+		expect((await apiJson("/api/dua-audio?id=0")).status).toBe(400);
+		expect((await apiJson("/api/dua-audio?id=301")).status).toBe(400);
+
+		const duasCleanRes = await apiJson("/api/duas");
+		expect(duasCleanRes.status).toBe(200);
+		const duasList = (duasCleanRes.data as { duas: Array<{ arabic_text: string }> }).duas;
+		expect(duasList.length).toBeGreaterThanOrEqual(12);
+		expect(duasList[0]!.arabic_text).toContain("فَاغْفِرْ لِيْ");
+		expect(duasList[1]!.arabic_text).not.toContain("(৩ বার)");
+		expect(duasList[3]!.arabic_text).toContain("أَطْعَمَنِيْ");
+
+		const b2Notice = await apiJson("/api/admin/notices", {
+			method: "POST",
+			token: aToken,
+			body: { batch_id: batch2Id, title_bn: "ব্যাচ ২ নোটিশ", body_bn: "বিস্তারিত" },
+		});
+		expect(b2Notice.status).toBe(201);
+		const b2NoticeId = (b2Notice.data as { id: number }).id;
+		const admNotices = await apiJson("/api/notices", { token: aToken });
+		expect(admNotices.status).toBe(200);
+		expect((admNotices.data as { notices: Array<{ id: number }> }).notices.some((n) => n.id === b2NoticeId)).toBe(true);
+		expect((await apiJson(`/api/admin/notices/${b2NoticeId}`, { method: "DELETE", token: aToken })).status).toBe(200);
+
 		const nisabRes = await apiJson("/api/zakat/nisab");
 		expect(nisabRes.status).toBe(200);
 		expect((nisabRes.data as { silver_595g_bdt: number }).silver_595g_bdt).toBeGreaterThan(0);
 		expect((nisabRes.data as { gold_87g_bdt: number }).gold_87g_bdt).toBeGreaterThan(0);
 
+		const attBeforeReset = await apiJson("/api/attendance/today", { token: sToken3 });
+		expect(attBeforeReset.status).toBe(200);
+		expect((attBeforeReset.data as { attendance: unknown }).attendance).not.toBeNull();
 		expect(
 			(await apiJson(`/api/admin/students/${sid}/reset-data`, { method: "POST", token: aToken, body: {} }))
 				.status,
@@ -1150,6 +1182,9 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		const inspAfterReset = await apiJson(`/api/admin/students/${sid}`, { token: aToken });
 		expect(inspAfterReset.status).toBe(200);
 		expect((inspAfterReset.data as { prayers: unknown[] }).prayers.length).toBe(0);
+		const attAfterReset = await apiJson("/api/attendance/today", { token: sToken3 });
+		expect(attAfterReset.status).toBe(200);
+		expect((attAfterReset.data as { attendance: unknown }).attendance).toBeNull();
 
 		expect((await apiJson(`/api/admin/students/${sid}`, { method: "DELETE", token: scholarToken })).status).toBe(403);
 		expect((await apiJson(`/api/admin/students/${sid}`, { method: "DELETE", token: aToken })).status).toBe(200);

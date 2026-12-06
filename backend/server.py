@@ -406,6 +406,72 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json(502, {"error": f"TTS unavailable: {exc}"})
                 return
 
+            if path == "/api/qari-audio":
+                qari = (qs.get("qari", [""])[0] or "").strip().lower()
+                if qari not in ("husary", "alafasy", "minshawi"):
+                    self.send_json(400, {"error": "Invalid qari (husary, alafasy, minshawi)"})
+                    return
+                surah = parse_int(qs.get("surah", [None])[0], field_name="surah")
+                ayah = parse_int(qs.get("ayah", [None])[0], field_name="ayah")
+                gnum = parse_int(qs.get("gnum", ["0"])[0], default=0, field_name="gnum")
+                if not (1 <= surah <= 114) or not (1 <= ayah <= 286):
+                    self.send_json(400, {"error": "Invalid surah (1-114) or ayah (1-286)"})
+                    return
+                s3 = f"{surah:03d}"
+                a3 = f"{ayah:03d}"
+                if qari == "husary":
+                    up_urls = [f"https://everyayah.com/data/Husary_Muallim_128kbps/{s3}{a3}.mp3"]
+                elif qari == "minshawi":
+                    up_urls = [f"https://everyayah.com/data/Minshawy_Murattal_128kbps/{s3}{a3}.mp3"]
+                    if 1 <= gnum <= 6236:
+                        up_urls.append(f"https://cdn.islamic.network/quran/audio/128/ar.minshawi/{gnum}.mp3")
+                else:
+                    up_urls = [f"https://everyayah.com/data/Alafasy_128kbps/{s3}{a3}.mp3"]
+                    if 1 <= gnum <= 6236:
+                        up_urls.append(f"https://cdn.islamic.network/quran/audio/128/ar.alafasy/{gnum}.mp3")
+
+                last_err = None
+                for up_url in up_urls:
+                    try:
+                        req = urllib.request.Request(up_url, headers={"User-Agent": "Mozilla/5.0"})
+                        with urllib.request.urlopen(req, timeout=12) as resp:
+                            audio_bytes = resp.read()
+                        if audio_bytes:
+                            self.send_bytes(
+                                200,
+                                "audio/mpeg",
+                                audio_bytes,
+                                {"Cache-Control": "public, max-age=86400"},
+                            )
+                            return
+                    except Exception as exc:
+                        last_err = exc
+                self.send_json(502, {"error": f"Qari audio unavailable: {last_err}"})
+                return
+
+            if path == "/api/dua-audio":
+                dua_id = parse_int(qs.get("id", [None])[0], field_name="id")
+                if not (1 <= dua_id <= 300):
+                    self.send_json(400, {"error": "Invalid dua audio id (1-300)"})
+                    return
+                up_url = f"https://www.hisnmuslim.com/audio/ar/{dua_id}.mp3"
+                try:
+                    req = urllib.request.Request(up_url, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=12) as resp:
+                        audio_bytes = resp.read()
+                    if not audio_bytes:
+                        self.send_json(502, {"error": "Empty dua audio response"})
+                        return
+                    self.send_bytes(
+                        200,
+                        "audio/mpeg",
+                        audio_bytes,
+                        {"Cache-Control": "public, max-age=86400"},
+                    )
+                except Exception as exc:
+                    self.send_json(502, {"error": f"Dua audio unavailable: {exc}"})
+                return
+
             if path == "/api/zakat/nisab":
                 import time
 
@@ -619,16 +685,26 @@ class AppHandler(BaseHTTPRequestHandler):
                 user = self.require_user(conn)
                 if not user:
                     return
-                rows = conn.execute(
-                    """
-                    SELECT n.*, b.name AS batch_name
-                    FROM notices n
-                    LEFT JOIN batches b ON b.id = n.batch_id
-                    WHERE n.batch_id IS NULL OR n.batch_id = ?
-                    ORDER BY n.id DESC
-                    """,
-                    (user["batch_id"],),
-                ).fetchall()
+                if user["role"] in ("admin", "scholar"):
+                    rows = conn.execute(
+                        """
+                        SELECT n.*, b.name AS batch_name
+                        FROM notices n
+                        LEFT JOIN batches b ON b.id = n.batch_id
+                        ORDER BY n.id DESC
+                        """
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        """
+                        SELECT n.*, b.name AS batch_name
+                        FROM notices n
+                        LEFT JOIN batches b ON b.id = n.batch_id
+                        WHERE n.batch_id IS NULL OR n.batch_id = ?
+                        ORDER BY n.id DESC
+                        """,
+                        (user["batch_id"],),
+                    ).fetchall()
                 self.send_json(200, {"notices": [dict(r) for r in rows]})
                 return
 
@@ -786,7 +862,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 batches = conn.execute(
                     """
-                    SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+                    SELECT b.id, b.name, b.description, b.start_date, b.is_active, b.require_approval,
                            COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
                     FROM batches b
                     LEFT JOIN users u ON u.batch_id = b.id
@@ -2351,6 +2427,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     ("quiz_attempts", "user_id"),
                     ("admin_feedback", "student_id"),
                     ("qa_questions", "user_id"),
+                    ("class_attendance", "user_id"),
                 ):
                     conn.execute(f"DELETE FROM {tbl} WHERE {col} = ?", (sid,))
                 conn.commit()
@@ -2547,6 +2624,7 @@ class AppHandler(BaseHTTPRequestHandler):
                     conn.execute("DELETE FROM daily_extras WHERE user_id = ?", (sid,))
                     conn.execute("DELETE FROM checklist_logs WHERE user_id = ?", (sid,))
                     conn.execute("DELETE FROM prayer_logs WHERE user_id = ?", (sid,))
+                    conn.execute("DELETE FROM class_attendance WHERE user_id = ?", (sid,))
                     conn.execute("DELETE FROM users WHERE id = ?", (sid,))
                     conn.commit()
                     self.send_json(200, {"ok": True})

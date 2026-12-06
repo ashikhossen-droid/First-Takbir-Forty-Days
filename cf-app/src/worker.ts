@@ -347,6 +347,88 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				}
 			}
 
+			if (path === "/api/qari-audio") {
+				const qari = asStr(url.searchParams.get("qari")).trim().toLowerCase();
+				if (qari !== "husary" && qari !== "alafasy" && qari !== "minshawi") {
+					return jsonResponse(400, { error: "Invalid qari (husary, alafasy, minshawi)" });
+				}
+				const surah = parseIntStrict(url.searchParams.get("surah"), undefined, "surah");
+				const ayah = parseIntStrict(url.searchParams.get("ayah"), undefined, "ayah");
+				const gnum = parseIntStrict(url.searchParams.get("gnum") || "0", 0, "gnum");
+				if (surah < 1 || surah > 114 || ayah < 1 || ayah > 286) {
+					return jsonResponse(400, { error: "Invalid surah (1-114) or ayah (1-286)" });
+				}
+				const s3 = String(surah).padStart(3, "0");
+				const a3 = String(ayah).padStart(3, "0");
+				let upUrls: string[];
+				if (qari === "husary") {
+					upUrls = [`https://everyayah.com/data/Husary_Muallim_128kbps/${s3}${a3}.mp3`];
+				} else if (qari === "minshawi") {
+					upUrls = [`https://everyayah.com/data/Minshawy_Murattal_128kbps/${s3}${a3}.mp3`];
+					if (gnum >= 1 && gnum <= 6236) {
+						upUrls.push(`https://cdn.islamic.network/quran/audio/128/ar.minshawi/${gnum}.mp3`);
+					}
+				} else {
+					upUrls = [`https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`];
+					if (gnum >= 1 && gnum <= 6236) {
+						upUrls.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${gnum}.mp3`);
+					}
+				}
+				for (const upUrl of upUrls) {
+					try {
+						const up = await fetch(upUrl, {
+							headers: { "User-Agent": "Mozilla/5.0" },
+						});
+						if (up.ok) {
+							const buf = await up.arrayBuffer();
+							if (buf.byteLength > 0) {
+								return new Response(buf, {
+									status: 200,
+									headers: {
+										...CORS_HEADERS,
+										"Content-Type": "audio/mpeg",
+										"Content-Length": String(buf.byteLength),
+										"Cache-Control": "public, max-age=86400",
+									},
+								});
+							}
+						}
+					} catch {}
+				}
+				return jsonResponse(502, { error: "Qari audio unavailable" });
+			}
+
+			if (path === "/api/dua-audio") {
+				const duaId = parseIntStrict(url.searchParams.get("id"), undefined, "id");
+				if (duaId < 1 || duaId > 300) {
+					return jsonResponse(400, { error: "Invalid dua audio id (1-300)" });
+				}
+				const upUrl = `https://www.hisnmuslim.com/audio/ar/${duaId}.mp3`;
+				try {
+					const up = await fetch(upUrl, {
+						headers: { "User-Agent": "Mozilla/5.0" },
+					});
+					if (!up.ok) {
+						return jsonResponse(502, { error: `Dua audio upstream HTTP ${up.status}` });
+					}
+					const buf = await up.arrayBuffer();
+					if (buf.byteLength === 0) {
+						return jsonResponse(502, { error: "Empty dua audio response" });
+					}
+					return new Response(buf, {
+						status: 200,
+						headers: {
+							...CORS_HEADERS,
+							"Content-Type": "audio/mpeg",
+							"Content-Length": String(buf.byteLength),
+							"Cache-Control": "public, max-age=86400",
+						},
+					});
+				} catch {
+					return jsonResponse(502, { error: "Dua audio unavailable" });
+				}
+			}
+
 			if (path === "/api/zakat/nisab") {
 				let dateStr = todayBdStr();
 				let xauBdt = 471473.56;
@@ -594,16 +676,26 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 			if (path === "/api/notices") {
 				const auth = await requireUser(request, url, db);
 				if ("error" in auth) return auth.error;
-				const rows = await db
-					.prepare(
-						`SELECT n.*, b.name AS batch_name
-						 FROM notices n
-						 LEFT JOIN batches b ON b.id = n.batch_id
-						 WHERE n.batch_id IS NULL OR n.batch_id = ?
-						 ORDER BY n.id DESC`,
-					)
-					.bind(auth.user.batch_id)
-					.all();
+				const rows =
+					auth.user.role === "admin" || auth.user.role === "scholar"
+						? await db
+								.prepare(
+									`SELECT n.*, b.name AS batch_name
+									 FROM notices n
+									 LEFT JOIN batches b ON b.id = n.batch_id
+									 ORDER BY n.id DESC`,
+								)
+								.all()
+						: await db
+								.prepare(
+									`SELECT n.*, b.name AS batch_name
+									 FROM notices n
+									 LEFT JOIN batches b ON b.id = n.batch_id
+									 WHERE n.batch_id IS NULL OR n.batch_id = ?
+									 ORDER BY n.id DESC`,
+								)
+								.bind(auth.user.batch_id)
+								.all();
 				return jsonResponse(200, { notices: rows.results ?? [] });
 			}
 
@@ -800,7 +892,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					await Promise.all([
 						db
 							.prepare(
-								`SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+								`SELECT b.id, b.name, b.description, b.start_date, b.is_active, b.require_approval,
 								        COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
 								 FROM batches b
 								 LEFT JOIN users u ON u.batch_id = b.id
@@ -2558,6 +2650,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					db.prepare("DELETE FROM quiz_attempts WHERE user_id = ?").bind(sid),
 					db.prepare("DELETE FROM admin_feedback WHERE student_id = ?").bind(sid),
 					db.prepare("DELETE FROM qa_questions WHERE user_id = ?").bind(sid),
+					db.prepare("DELETE FROM class_attendance WHERE user_id = ?").bind(sid),
 				]);
 				return jsonResponse(200, { ok: true });
 			}
@@ -2781,6 +2874,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						db.prepare("DELETE FROM daily_extras WHERE user_id = ?").bind(sid),
 						db.prepare("DELETE FROM checklist_logs WHERE user_id = ?").bind(sid),
 						db.prepare("DELETE FROM prayer_logs WHERE user_id = ?").bind(sid),
+						db.prepare("DELETE FROM class_attendance WHERE user_id = ?").bind(sid),
 						db.prepare("DELETE FROM users WHERE id = ?").bind(sid),
 					]);
 					return jsonResponse(200, { ok: true });
@@ -2880,6 +2974,8 @@ async function handleBackupDownload(db: D1Database, url: URL): Promise<Response>
 		"notices",
 		"duas",
 		"hadiths",
+		"class_sessions",
+		"class_attendance",
 	];
 	const tables: Record<string, unknown[]> = {};
 	for (const tbl of tableNames) {

@@ -61,7 +61,7 @@
   </header>
 
   <!-- Auth View -->
-  <main id="auth-view" class="auth-wrapper">
+  <div id="auth-view" class="auth-wrapper" role="region" aria-label="Authentication">
     <section class="card auth-card stack-md" aria-label="Authentication" style="border-top:3px solid var(--accent-primary); box-shadow:0 10px 28px rgba(19, 32, 27, 0.06);">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="pill success" id="lbl-auth-sec-pill">নিরাপদ ও যাচাইকৃত অ্যাকাউন্ট</span>
@@ -166,7 +166,7 @@
         </div>
       </form>
     </section>
-  </main>
+  </div>
 
   <!-- Main Student App View -->
   <main id="app-view" class="container hidden">
@@ -478,7 +478,10 @@
       <section class="card stack-md section-accent-dua">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold-pill);" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, বাংলা উচ্চারণ, অর্থ ও অডিও)</h2>
-          <span class="pill gold" id="lbl-duas-source-pill">রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ সংকলিত</span>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm hidden" id="duas-stop-audio-btn">■ থামান</button>
+            <span class="pill gold" id="lbl-duas-source-pill">রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ সংকলিত</span>
+          </div>
         </div>
         <div class="grid-2" id="duas-list"></div>
       </section>

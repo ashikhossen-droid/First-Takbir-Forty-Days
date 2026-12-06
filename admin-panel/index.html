@@ -48,7 +48,7 @@
   </header>
 
   <!-- Admin Login -->
-  <main id="admin-login-view" style="min-height:80vh; display:grid; place-items:center; padding:16px;">
+  <div id="admin-login-view" style="min-height:80vh; display:grid; place-items:center; padding:16px;" role="region" aria-label="Admin Login">
     <section class="card stack-md security-login-card" style="width:100%; max-width:440px;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <h2 style="margin:0;" id="lbl-admin-login">অ্যাডমিন / স্কলার লগইন</h2>
@@ -103,7 +103,7 @@
         </div>
       </form>
     </section>
-  </main>
+  </div>
 
   <!-- Admin Workspace -->
   <main id="admin-app-view" class="container hidden">
@@ -313,7 +313,7 @@
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm" id="btn-adm-reset-data" style="border-color:var(--accent-gold); color:var(--accent-gold);">ডেটা রিসেট করুন</button>
-            <button type="button" class="btn btn-sm" id="btn-adm-delete-student" style="border-color:#b91c1c; color:#b91c1c;">শিক্ষার্থী মুছুন</button>
+            <button type="button" class="btn btn-sm" id="btn-adm-delete-student" style="border-color:var(--status-danger); color:var(--status-danger);">শিক্ষার্থী মুছুন</button>
             <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>
           </div>
         </div>
@@ -535,6 +535,9 @@
             </div>
             <button type="submit" class="btn btn-primary" id="btn-send-notice">নোটিশ পাঠান</button>
           </form>
+          <hr style="border:none; border-top:1px solid var(--border-hairline); width:100%;" />
+          <h3 style="margin:0; font-size:0.98rem;" id="lbl-published-notices">প্রকাশিত নোটিশসমূহ</h3>
+          <div class="stack-sm" id="admin-notices-list"></div>
         </section>
 
         <section class="card stack-md">
