@@ -106,40 +106,88 @@
     ["পবিত্র কুরআনে সর্বমোট কয়টি সাজদায়ে তিলাওয়াত (প্রচলিত হিসাব) রয়েছে?", "১০টি", "১৪টি", "২০টি", "৩০টি", 2, "পবিত্র কুরআনে প্রসিদ্ধ মতানুযায়ী ১৪টি তিলাওয়াতের সিজদা রয়েছে।"]
   ];
 
-  function extractTopicQuestions(resource) {
-    if (!resource) return [];
-    const titleBn = String(resource.title_bn || "").trim();
-    const titleEn = String(resource.title_en || titleBn).trim();
-    const content = String(resource.content_text || "").trim();
+  function buildPdfClozeAndFactQuestions(rawText, title) {
+    const clean = String(rawText || "").replace(/\s+/g, " ").trim();
+    if (!clean || clean.length < 30) return [];
+    const sentences = clean
+      .split(/(?<=[।\.!?])\s+|\n+/)
+      .map((s) => s.replace(/\s+/g, " ").trim())
+      .filter((s) => s.length >= 28 && s.length <= 185);
+    if (!sentences.length) return [];
+
+    // Extract candidate words / terms from the same document for meaningful distractors
+    const wordPool = Array.from(
+      new Set(
+        clean
+          .split(/[\s,।\.!?():;"'«»—\-/]+/)
+          .map((w) => w.trim())
+          .filter((w) => w.length >= 4 && w.length <= 24 && !/^\d+$/.test(w))
+      )
+    );
     const lines = [];
+    const usedSent = new Set();
 
-    if (titleBn) {
-      lines.push(
-        `ক্লাস রিসোর্স '${titleBn}' কোন ধরনের পাঠ্যবস্তু হিসেবে আপলোড করা হয়েছে? | ${resource.resource_type === "hadith" ? "হাদিস / নোট" : "ক্লাস পিডিএফ ও গাইড"} | গণিত অনুশীলনী | সংবাদপত্র | গল্পের বই | 1 | উস্তাদের প্রকাশিত রিসোর্স (${titleBn}) থেকে।`
-      );
-      lines.push(
-        `'${titleBn}' পাঠ ও অনুশীলনের পর শিক্ষার্থীর মূল করণীয় কী? | মুখস্থ করে ভুলে যাওয়া | বাস্তব আমলে প্রয়োগ করা ও কুইজের মাধ্যমে যাচাই করা | না পড়ে রেখে দেওয়া | অন্যকে নিষেধ করা | 2 | ইলম শেখার পর তা আমল ও অনুশীলন করা জরুরি।`
-      );
-    }
+    for (let i = 0; i < sentences.length && lines.length < 28; i++) {
+      const s = sentences[i];
+      if (usedSent.has(s)) continue;
+      usedSent.add(s);
 
-    if (content) {
-      const sentences = content
-        .split(/[\n।\.!?]+/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 25 && s.length <= 160);
-      sentences.slice(0, 6).forEach((sent, idx) => {
-        const snippet = sent.slice(0, 95);
-        lines.push(
-          `রিসোর্স '${titleBn || titleEn}'-এর আলোচ্য বিষয় #${idx + 1}: নিচের কোন কথাটি এই পাঠে গুরুত্ব পেয়েছে? | "${snippet}" | অকারণ সময় নষ্ট করা | জামাত পরিহার করা | কোনো আমলই প্রয়োজন নেই | 1 | পাঠ্যসূচী: ${snippet}`
-        );
-      });
+      // Prefer fill-in-the-blank MCQ from an important word inside the sentence
+      const words = s.split(/\s+/).filter((w) => w.replace(/[।\.!?,():;"']/g, "").length >= 4);
+      const midWord = words.length >= 5 ? words[Math.floor(words.length / 2)].replace(/[।\.!?,():;"']/g, "") : "";
+
+      if (midWord && wordPool.length >= 6) {
+        const distractors = wordPool
+          .filter((w) => w !== midWord && !s.includes(w))
+          .slice((i * 3) % Math.max(1, wordPool.length - 4), ((i * 3) % Math.max(1, wordPool.length - 4)) + 3);
+        while (distractors.length < 3) {
+          const fallback = wordPool.find((w) => w !== midWord && !distractors.includes(w));
+          if (!fallback) break;
+          distractors.push(fallback);
+        }
+        if (distractors.length === 3) {
+          const blanked = s.replace(midWord, "________");
+          const opts = [distractors[0], midWord, distractors[1], distractors[2]];
+          const safeOpts = opts.map((o) => o.replace(/\|/g, " "));
+          const safeTitle = (title || "PDF").replace(/\|/g, " ");
+          lines.push(
+            `${safeTitle}: "${blanked.replace(/\|/g, " ")}" — শূন্যস্থানে সঠিক শব্দ কোনটি? | ${safeOpts[0]} | ${safeOpts[1]} | ${safeOpts[2]} | ${safeOpts[3]} | 2 | পাঠ্যাংশ: ${s.replace(/\|/g, " ")}`
+          );
+          continue;
+        }
+      }
+
+      // Statement verification MCQ using other sentences from the same document
+      const other1 = sentences[(i + 3) % sentences.length] || "";
+      const other2 = sentences[(i + 7) % sentences.length] || "";
+      if (other1 && other1 !== s && other2 && other2 !== s && other2 !== other1) {
+        const sShort = s.slice(0, 105).replace(/\|/g, " ");
+        const o1 = other1.slice(0, 90).replace(/\|/g, " ");
+        const o2 = other2.slice(0, 90).replace(/\|/g, " ");
+        const keyword = (words[0] || words[1] || "").replace(/[।\.!?,():;"'\|]/g, "");
+        if (keyword.length >= 3) {
+          lines.push(
+            `${(title || "পাঠ্য").replace(/\|/g, " ")} অনুযায়ী '${keyword}' সম্পর্কে নিচের কোন তথ্যটি সঠিক? | ${sShort} | উপরের কোনটিই প্রাসঙ্গিক নয় | "${o1}" — এটি ভিন্ন প্রসঙ্গ | ইসলামী শরীআতে এর কোনো ভিত্তি নেই | 1 | মূল পাঠ: ${sShort}`
+          );
+        }
+      }
     }
     return lines;
   }
 
-  window.buildAutoQuizLines = function (targetCount, resource) {
+  function extractTopicQuestions(resource, pdfExtractedText) {
+    const titleBn = String(resource?.title_bn || "").trim();
+    const titleEn = String(resource?.title_en || titleBn).trim();
+    const combinedText = [pdfExtractedText || "", resource?.content_text || ""]
+      .filter(Boolean)
+      .join("\n")
+      .trim();
+    return buildPdfClozeAndFactQuestions(combinedText, titleBn || titleEn);
+  }
+
+  window.buildAutoQuizLines = function (targetCount, resource, pdfExtractedText) {
     const count = Math.max(1, Math.min(100, Number(targetCount) || 30));
-    const topicLines = extractTopicQuestions(resource);
+    const topicLines = extractTopicQuestions(resource, pdfExtractedText);
     const out = [];
 
     for (const l of topicLines) {

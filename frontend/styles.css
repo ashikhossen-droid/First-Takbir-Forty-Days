@@ -143,14 +143,17 @@ textarea {
   flex-wrap: wrap;
 }
 
-.section-accent-quran { border-top: 4px solid #0f6b4e; }
-.section-accent-dua { border-top: 4px solid #a67822; }
-.section-accent-history { border-top: 4px solid #1d6f8a; }
-.section-accent-zakat {
-  border-top: 4px solid #b54708;
-  background: linear-gradient(180deg, var(--accent-gold-soft), var(--bg-surface) 38%);
+.section-accent-quran,
+.section-accent-dua,
+.section-accent-history,
+.section-accent-zakat,
+.section-accent-pdf {
+  border-top: 2px solid var(--accent-primary);
 }
-.section-accent-pdf { border-top: 4px solid #2b6cb0; }
+.section-accent-dua,
+.section-accent-zakat {
+  border-top-color: var(--accent-gold);
+}
 
 .section-badge-title {
   display: inline-flex;

@@ -307,6 +307,10 @@
   function applyLanguage() {
     document.documentElement.lang = state.lang;
     localStorage.setItem("ft_lang", state.lang);
+    const bn = state.lang === "bn";
+    if ($("lang-toggle")) $("lang-toggle").textContent = bn ? "বাংলা ✓ | English" : "English ✓ | বাংলা";
+    if ($("lbl-auth-sec-pill")) $("lbl-auth-sec-pill").textContent = bn ? "নিরাপদ ও যাচাইকৃত অ্যাকাউন্ট" : "Verified & Protected Access";
+    if ($("lbl-auth-sec-sub")) $("lbl-auth-sec-sub").textContent = bn ? "৪০ দিন তাকবীরে উলা ও মুহাসাবা" : "40-Day Takbir & Daily Muhasaba";
     $("brand-title").textContent = t("brandTitle");
     $("brand-sub").textContent = t("brandSub");
     if ($("institute-name")) $("institute-name").textContent = t("instituteName");
@@ -452,24 +456,51 @@
       <option value="none">${t("fastingNone")}</option>
       <option value="mon_thu">${t("fastingMonThu")}</option>
       <option value="ayyam_beed">${t("fastingBeed")}</option>
+      <option value="ramadan_fard">${t("fastingRamadan")}</option>
       <option value="other">${t("fastingOther")}</option>
     `;
     fastingSel.value = curFast;
+
+    if ($("quran-qari-select")) {
+      const curQ = $("quran-qari-select").value || "husary";
+      $("quran-qari-select").innerHTML = bn
+        ? `<option value="husary">ক্বারী শায়খ আল-হুসারী (মুআল্লিম / ধীর)</option><option value="alafasy">ক্বারী শায়খ মিশারি আল-আফাসী</option><option value="minshawi">ক্বারী শায়খ আল-মিনশাওয়ী</option>`
+        : `<option value="husary">Qari Shaykh Al-Husary (Mu'allim Slow)</option><option value="alafasy">Qari Shaykh Mishary Alafasy</option><option value="minshawi">Qari Shaykh Al-Minshawy</option>`;
+      $("quran-qari-select").value = curQ;
+    }
+    if ($("z-nisab-standard")) {
+      const curStd = $("z-nisab-standard").value || "silver_595g";
+      $("z-nisab-standard").innerHTML = bn
+        ? `<option value="silver_595g">রূপা ভিত্তিক নিসাব — ৫৯৫ গ্রাম / সাড়ে ৫২ ভরি (সর্বজনস্বীকৃত)</option><option value="gold_87g">স্বর্ণ ভিত্তিক নিসাব — ৮৭.৪৮ গ্রাম / সাড়ে ৭ ভরি</option>`
+        : `<option value="silver_595g">Silver Nisab — 595g / 52.5 Tola (Recommended)</option><option value="gold_87g">Gold Nisab — 87.48g / 7.5 Tola</option>`;
+      $("z-nisab-standard").value = curStd;
+    }
+    if ($("hadith-book-sel")) {
+      const curB = $("hadith-book-sel").value || "bukhari";
+      $("hadith-book-sel").innerHTML = Object.entries(HADITH_BOOKS_CONFIG)
+        .map(([k, cfg]) => `<option value="${k}">${escapeHtml(bn ? cfg.bn : cfg.en)}</option>`)
+        .join("");
+      $("hadith-book-sel").value = curB;
+    }
+    if ($("hadith-prev-page")) $("hadith-prev-page").textContent = bn ? "◀ পূর্ববর্তী" : "◀ Prev";
+    if ($("hadith-next-page")) $("hadith-next-page").textContent = bn ? "পরবর্তী ▶" : "Next ▶";
+    if ($("hadith-search-inp")) $("hadith-search-inp").placeholder = bn ? "যেমন: নিয়ত, সালাত, ১..." : "e.g., intention, prayer, 1...";
 
     populateQuranSurahSelect();
     applyTheme();
     updateSyncPill();
     if (state.user) {
-      renderAll();
+      renderAll(true);
     }
   }
 
   function computeDayOffset(startDateStr) {
     if (!startDateStr) return 1;
-    const start = new Date(startDateStr + "T00:00:00");
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const diff = Math.floor((today - start) / (1000 * 60 * 60 * 24)) + 1;
+    const todayDhaka = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+    const startMs = Date.parse(startDateStr + "T00:00:00Z");
+    const todayMs = Date.parse(todayDhaka + "T00:00:00Z");
+    if (!Number.isFinite(startMs) || !Number.isFinite(todayMs)) return 1;
+    const diff = Math.floor((todayMs - startMs) / (1000 * 60 * 60 * 24)) + 1;
     return Math.max(1, diff);
   }
 
@@ -523,8 +554,8 @@
 
   function renderHadith() {
     if (!state.hadith) return;
-    $("hadith-text").textContent = state.lang === "bn" ? state.hadith.text_bn : state.hadith.text_en;
-    $("hadith-source").textContent = state.lang === "bn" ? state.hadith.source_bn : state.hadith.source_en;
+    $("hadith-text").textContent = state.hadith.text_bn || state.hadith.text_en;
+    $("hadith-source").textContent = state.hadith.source_bn || state.hadith.source_en;
   }
 
   function getPrayerEntry(dayNum, waqt) {
@@ -766,6 +797,17 @@
       { key: "isha_2", rakah: 2, bn: "এশার পরে (২)", en: "After Isha (2)" },
     ];
     const targetDate = selectedPrayerDate();
+    if ($("fasting-stats-pill")) {
+      const totalFasts = (state.extras || []).filter((e) => e.fasting_type && e.fasting_type !== "none").length;
+      const curMonthPrefix = targetDate ? targetDate.slice(0, 7) : "";
+      const monthFasts = (state.extras || []).filter(
+        (e) => e.fasting_type && e.fasting_type !== "none" && String(e.log_date || "").startsWith(curMonthPrefix)
+      ).length;
+      $("fasting-stats-pill").textContent =
+        state.lang === "bn"
+          ? `মোট রোজা: ${totalFasts} দিন (এই মাসে ${monthFasts})`
+          : `Total Fasts: ${totalFasts} (Month: ${monthFasts})`;
+    }
     const ex = state.extras.find((e) => e.log_date === targetDate) || {};
     let s12 = {};
     try {
@@ -1356,6 +1398,17 @@
     if ($("extras-date-pill")) {
       $("extras-date-pill").textContent = `${t("extrasDatePrefix")}: ${targetDate}`;
     }
+    if ($("fasting-stats-pill")) {
+      const totalFasts = (state.extras || []).filter((e) => e.fasting_type && e.fasting_type !== "none").length;
+      const curMonthPrefix = targetDate ? targetDate.slice(0, 7) : "";
+      const monthFasts = (state.extras || []).filter(
+        (e) => e.fasting_type && e.fasting_type !== "none" && String(e.log_date || "").startsWith(curMonthPrefix)
+      ).length;
+      $("fasting-stats-pill").textContent =
+        state.lang === "bn"
+          ? `মোট রোজা: ${totalFasts} দিন (এই মাসে ${monthFasts})`
+          : `Total Fasts: ${totalFasts} (Month: ${monthFasts})`;
+    }
     const ex = state.extras.find((e) => e.log_date === targetDate) || {};
     $("extra-fasting").value = ex.fasting_type || "none";
     $("extra-quran").value = ex.quran_pages || 0;
@@ -1419,11 +1472,23 @@
     } catch (e) {}
   }
 
-  async function speakDua(text) {
+  async function speakDua(text, mp3Override) {
     const clean = String(text || "").trim();
-    if (!clean) return;
+    if (!clean && !mp3Override) return;
     stopQuranAudio();
     quranPlayAllAbort = false;
+    if (mp3Override && navigator.onLine) {
+      if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.remove("hidden");
+      const directOk = await new Promise((resolve) => {
+        const audio = new Audio(mp3Override);
+        activeQuranAudio = audio;
+        audio.onended = () => resolve(true);
+        audio.onerror = () => resolve(false);
+        audio.play().catch(() => resolve(false));
+      });
+      if ($("quran-stop-audio-btn") && !quranPlayAllAbort) $("quran-stop-audio-btn").classList.add("hidden");
+      if (directOk || quranPlayAllAbort) return;
+    }
     const chunks = splitArabicChunks(clean, 155);
     if (!navigator.onLine || !chunks.length) {
       speakFallbackTts(clean);
@@ -1436,6 +1501,8 @@
         const ok = await new Promise((resolve) => {
           const url = `${API_BASE}/api/tts?lang=ar&q=${encodeURIComponent(ch)}`;
           const audio = new Audio(url);
+          audio.preservesPitch = false;
+          audio.playbackRate = 0.80;
           activeQuranAudio = audio;
           audio.onended = () => resolve(true);
           audio.onerror = () => resolve(false);
@@ -1511,28 +1578,57 @@
     if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
   }
 
-  function playAyahMp3OrTts(globalNumber, fallbackArabic) {
+  function buildMaleQariUrls(globalNumber, refStr) {
+    const qari = $("quran-qari-select")?.value || "husary";
+    const urls = [];
+    const parts = String(refStr || "").split(":");
+    const pad3 = (v) => String(v).padStart(3, "0");
+    if (parts.length === 2 && Number(parts[0]) > 0 && Number(parts[1]) > 0) {
+      const s3 = pad3(parts[0]);
+      const a3 = pad3(parts[1]);
+      if (qari === "husary") {
+        urls.push(`https://everyayah.com/data/Husary_Muallim_128kbps/${s3}${a3}.mp3`);
+        if (globalNumber) urls.push(`https://cdn.islamic.network/quran/audio/128/ar.husary/${globalNumber}.mp3`);
+      } else if (qari === "minshawi") {
+        urls.push(`https://everyayah.com/data/Minshawy_Murattal_128kbps/${s3}${a3}.mp3`);
+        if (globalNumber) urls.push(`https://cdn.islamic.network/quran/audio/128/ar.minshawi/${globalNumber}.mp3`);
+      } else {
+        if (globalNumber) urls.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNumber}.mp3`);
+        urls.push(`https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`);
+      }
+      urls.push(`https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`);
+      urls.push(`https://everyayah.com/data/Husary_64kbps/${s3}${a3}.mp3`);
+    } else if (globalNumber) {
+      urls.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNumber}.mp3`);
+      urls.push(`https://cdn.islamic.network/quran/audio/128/ar.husary/${globalNumber}.mp3`);
+    }
+    return urls;
+  }
+
+  function playAyahMp3OrTts(globalNumber, fallbackArabic, refStr) {
     return new Promise((resolve) => {
-      if (globalNumber && navigator.onLine) {
+      const urls = navigator.onLine ? buildMaleQariUrls(globalNumber, refStr) : [];
+      const tryNext = (idx) => {
+        if (quranPlayAllAbort) {
+          resolve(false);
+          return;
+        }
+        if (idx >= urls.length) {
+          speakDua(fallbackArabic || "");
+          setTimeout(() => resolve(true), 2200);
+          return;
+        }
         if (activeQuranAudio) {
           try { activeQuranAudio.pause(); } catch (e) {}
         }
-        const audio = new Audio(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNumber}.mp3`);
+        const audio = new Audio(urls[idx]);
         activeQuranAudio = audio;
         if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.remove("hidden");
         audio.onended = () => resolve(true);
-        audio.onerror = () => {
-          speakDua(fallbackArabic || "");
-          resolve(false);
-        };
-        audio.play().catch(() => {
-          speakDua(fallbackArabic || "");
-          resolve(false);
-        });
-      } else {
-        speakDua(fallbackArabic || "");
-        setTimeout(() => resolve(true), 2200);
-      }
+        audio.onerror = () => tryNext(idx + 1);
+        audio.play().catch(() => tryNext(idx + 1));
+      };
+      tryNext(0);
     });
   }
 
@@ -1620,7 +1716,7 @@
         (item) => `<div class="card card-sm stack-sm">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <span class="pill gold">${item.ref}</span>
-            <button type="button" class="btn btn-sm play-ayah-btn" data-gnum="${item.globalNum || 0}" data-ar="${escapeHtml(item.ar)}">${t("listenAyahBtn")}</button>
+            <button type="button" class="btn btn-sm play-ayah-btn" data-gnum="${item.globalNum || 0}" data-ref="${escapeHtml(item.ref)}" data-ar="${escapeHtml(item.ar)}">${t("listenAyahBtn")}</button>
           </div>
           <p class="arabic-text" style="margin:0;">${escapeHtml(item.ar)}</p>
           <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(item.tr)}</p>
@@ -1631,7 +1727,7 @@
     box.querySelectorAll(".play-ayah-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         stopQuranAudio();
-        playAyahMp3OrTts(Number(btn.dataset.gnum || 0), btn.dataset.ar);
+        playAyahMp3OrTts(Number(btn.dataset.gnum || 0), btn.dataset.ar, btn.dataset.ref);
       });
     });
   }
@@ -1639,12 +1735,12 @@
   function getActiveSurahAudioQueue(num) {
     const cached = state.surahCache[num];
     if (cached && cached.arEd && cached.arEd.ayahs) {
-      return cached.arEd.ayahs.map((a) => ({ globalNum: a.number || 0, ar: a.text || "" }));
+      return cached.arEd.ayahs.map((a) => ({ globalNum: a.number || 0, ar: a.text || "", ref: `${num}:${a.numberInSurah}` }));
     }
     const off = OFFLINE_SURAHS[num];
     if (off && off.ayahs) {
       const startG = OFFLINE_SURAH_START_GLOBAL[num] || 0;
-      return off.ayahs.map((a, idx) => ({ globalNum: startG ? startG + idx : 0, ar: a.ar || "" }));
+      return off.ayahs.map((a, idx) => ({ globalNum: startG ? startG + idx : 0, ar: a.ar || "", ref: `${num}:${idx + 1}` }));
     }
     return [];
   }
@@ -1732,26 +1828,27 @@
 
     if ($("qaida-lessons-box")) {
       const letters = [
-        ["ا", "আলিফ", "أَلِفْ"], ["ب", "বা", "بَاءْ"], ["ت", "তা", "تَاءْ"], ["ث", "ছা", "ثَاءْ"],
-        ["ج", "জীম", "جِيمْ"], ["ح", "হা", "حَاءْ"], ["خ", "খা", "خَاءْ"], ["د", "দাল", "دَالْ"],
-        ["ذ", "যাল", "ذَالْ"], ["ر", "রা", "رَاءْ"], ["ز", "যা", "زَايْ"], ["س", "সীন", "سِينْ"],
-        ["ش", "শীন", "شِينْ"], ["ص", "ছোয়াদ", "صَادْ"], ["ض", "দোয়াদ", "ضَادْ"], ["ط", "তোয়া", "طَاءْ"],
-        ["ظ", "যোয়া", "ظَاءْ"], ["ع", "আইন", "عَيْنْ"], ["غ", "গইন", "غَيْنْ"], ["ف", "ফা", "فَاءْ"],
-        ["ق", "ক্বফ", "قَافْ"], ["ك", "কাফ", "كَافْ"], ["ل", "লাম", "لَامْ"], ["م", "মীম", "مِيمْ"],
-        ["ن", "নূন", "نُونْ"], ["و", "ওয়াও", "وَاوْ"], ["ه", "হা", "هَاءْ"], ["ء", "হামযাহ", "هَمْزَةْ"],
-        ["ي", "ইয়া", "يَاءْ"],
+        ["ا", "আলিফ", "أَلِفْ", "1_alif.mp3"], ["ب", "বা", "بَاءْ", "2_baa.mp3"], ["ت", "তা", "تَاءْ", "3_taa.mp3"], ["ث", "ছা", "ثَاءْ", "4_thaa.mp3"],
+        ["ج", "জীম", "جِيمْ", "5_jeem.mp3"], ["ح", "হা", "حَاءْ", "6_haa.mp3"], ["خ", "খা", "خَاءْ", "7_khaa.mp3"], ["د", "দাল", "دَالْ", "8_daal.mp3"],
+        ["ذ", "যাল", "ذَالْ", "9_zaal.mp3"], ["ر", "রা", "رَاءْ", "10_raa.mp3"], ["ز", "যা", "زَايْ", "11_zaa.mp3"], ["س", "সীন", "سِينْ", "12_seen.mp3"],
+        ["ش", "শীন", "شِينْ", "13_sheen.mp3"], ["ص", "ছোয়াদ", "صَادْ", "14_saad.mp3"], ["ض", "দোয়াদ", "ضَادْ", "15_daad.mp3"], ["ط", "তোয়া", "طَاءْ", "16_taah.mp3"],
+        ["ظ", "যোয়া", "ظَاءْ", "17_zhaa.mp3"], ["ع", "আইন", "عَيْنْ", "18_ain.mp3"], ["غ", "গইন", "غَيْنْ", "19_ghain.mp3"], ["ف", "ফা", "فَاءْ", "20_faa.mp3"],
+        ["ق", "ক্বফ", "قَافْ", "21_qaaf.mp3"], ["ك", "কাফ", "كَافْ", "22_kaaf.mp3"], ["ل", "লাম", "لَامْ", "23_laam.mp3"], ["م", "মীম", "مِيمْ", "24_meem.mp3"],
+        ["ن", "নূন", "نُونْ", "25_noon.mp3"], ["و", "ওয়াও", "وَاوْ", "27_waw.mp3"], ["ه", "হা", "هَاءْ", "26_haah.mp3"], ["ء", "হামযাহ", "هَمْزَةْ", "28_hamzah.mp3"],
+        ["ي", "ইয়া", "يَاءْ", "30_yaa.mp3"],
       ];
+      const qaidaBase = "https://cdn.jsdelivr.net/gh/adnan/Arabic-Alphabet@master/sounds/";
       const lessons = [
         {
           title: bn ? "পাঠ ১: আরবি ২৯টি মূল হরফ (ক্লিক করে শুনুন)" : "Lesson 1: 29 Arabic Letters (Tap to Listen)",
           html: `<div style="display:flex; flex-wrap:wrap; gap:6px;">${letters
             .map(
-              ([ar, label, speak]) => `<button type="button" class="btn btn-sm qaida-speak-btn" data-ar="${speak}" style="min-width:66px; font-family:'Amiri',serif; font-size:1.1rem;">${ar} <small style="font-family:inherit; font-size:0.72rem; opacity:0.8;">${label}</small></button>`
+              ([ar, label, speak, mp3]) => `<button type="button" class="btn btn-sm qaida-speak-btn" data-ar="${speak}" data-mp3="${qaidaBase}${mp3}" style="min-width:68px; font-family:'Amiri',serif; font-size:1.12rem;">${ar} <small style="font-family:inherit; font-size:0.74rem; opacity:0.85;">${label}</small></button>`
             )
             .join("")}</div>`,
         },
         {
-          title: bn ? "পাঠ ২: হরকত — যবর (َ), যের (ِ), পেশ (ُ)" : "Lesson 2: Harakat — Fatha, Kasra, Damma",
+          title: bn ? "পাঠ ২: হরকত — যবর (بَ), যের (بِ), পেশ (بُ)" : "Lesson 2: Harakat — Fatha (بَ), Kasra (بِ), Damma (بُ)",
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَ بِ بُ">بَ بِ بُ (বা বি বু)</button>
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="تَ تِ تُ">تَ تِ تُ (তা তি তু)</button>
@@ -1760,7 +1857,7 @@
           </div>`,
         },
         {
-          title: bn ? "পাঠ ৩: তানভীন (ً ٍ ٌ), সাকিন (ْ) ও তাশদীদ (ّ)" : "Lesson 3: Tanwin, Sukun & Shaddah",
+          title: bn ? "পাঠ ৩: তানভীন (بً بٍ بٌ), সাকিন (أَبْ) ও তাশদীদ (رَبِّ)" : "Lesson 3: Tanwin (بً بٍ بٌ), Sukun (أَبْ) & Shaddah (رَبِّ)",
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بً بٍ بٌ">بً بٍ بٌ (বান বিন বুন)</button>
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="أَبْ إِبْ أُبْ">أَبْ إِبْ أُبْ (সাকিন)</button>
@@ -1772,7 +1869,7 @@
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَا بِي بُو">بَا بِي بُو (বা- বী- বূ-)</button>
             <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="قَالَ يَقُولُ قِيلَ">قَالَ • يَقُولُ • قِيلَ</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="إِيَّاكَ نَعْبُدُ">إِيَّاكَ نَعْبُدُ</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="إِيَّاكَ نَعْبُدُ" data-mp3="https://audio.qurancdn.com/wbw/001_005_001.mp3">إِيَّاكَ نَعْبُدُ</button>
           </div>`,
         },
       ];
@@ -1785,7 +1882,7 @@
         )
         .join("");
       $("qaida-lessons-box").querySelectorAll(".qaida-speak-btn").forEach((btn) => {
-        btn.addEventListener("click", () => speakDua(btn.dataset.ar));
+        btn.addEventListener("click", () => speakDua(btn.dataset.ar, btn.dataset.mp3 || ""));
       });
     }
   }
@@ -1805,7 +1902,7 @@
     if ($("quran-ayahs-box")) $("quran-ayahs-box").classList.toggle("hidden", mode === "qaida");
   }
 
-  function renderHistoryAndZakat() {
+  function renderHistoryAndZakat(skipFetch = false) {
     const histBn = [
       "<strong>মিরাজের উপহার:</strong> হিজরতের পূর্বে মিরাজের রজনীতে আল্লাহ সরাসরি রাসূলুল্লাহ (সা.)-কে প্রতিদিন ৫ ওয়াক্ত সালাতের বিধান দান করেন।",
       "<strong>জামাত ও তাকবীরে উলা:</strong> মসজিদে প্রথম কাতারে ইমামের তাকবীরে তাহরিমার সাথে যুক্ত হওয়া মুমিনের অন্তরের একনিষ্ঠতার প্রমাণ।",
@@ -1835,7 +1932,17 @@
     };
     document.querySelectorAll(".zakat-in").forEach((inp) => (inp.oninput = calcZakat));
     calcZakat();
-    loadLiveZakatNisab(false);
+    if (!skipFetch || !state.zakatLive) {
+      loadLiveZakatNisab(false);
+    } else if (state.zakatLive) {
+      const data = state.zakatLive;
+      const statusEl = $("zakat-live-status");
+      if (statusEl) {
+        statusEl.textContent = state.lang === "bn"
+          ? `${data.live ? "লাইভ বাজারদর" : "রেফারেন্স দর"} (${data.date}): রূপা ${Number(data.silver_gram_bdt).toLocaleString()}৳/গ্রাম (নিসাব: ${Number(data.silver_595g_bdt).toLocaleString()}৳) • স্বর্ণ ${Number(data.gold_gram_bdt).toLocaleString()}৳/গ্রাম (নিসাব: ${Number(data.gold_87g_bdt).toLocaleString()}৳)`
+          : `${data.live ? "Live Market Rate" : "Reference Rate"} (${data.date}): Silver ${Number(data.silver_gram_bdt).toLocaleString()} BDT/g (Nisab: ${Number(data.silver_595g_bdt).toLocaleString()}) • Gold ${Number(data.gold_gram_bdt).toLocaleString()} BDT/g (Nisab: ${Number(data.gold_87g_bdt).toLocaleString()})`;
+      }
+    }
   }
 
   async function loadLiveZakatNisab(forceRefresh = false) {
@@ -1985,7 +2092,7 @@
     }
   }
 
-  function renderLibraryTab() {
+  function renderLibraryTab(skipNetwork = false) {
     // All 114 Surahs selector
     const sel = $("quran-surah-select");
     if (!sel.options.length) {
@@ -1999,10 +2106,15 @@
         loadSurahReader(Number(sel.value));
       });
     }
-    loadSurahReader(Number(sel.value || 1));
+    if (!skipNetwork) {
+      loadSurahReader(Number(sel.value || 1));
+    } else if (state.surahCache[Number(sel.value || 1)]) {
+      const num = Number(sel.value || 1);
+      renderCachedSurah(num, state.surahCache[num], OFFLINE_SURAHS[num]);
+    }
     renderAmparaAndQaida();
     setQuranMode(state.quranMode || "surah");
-    renderHistoryAndZakat();
+    renderHistoryAndZakat(skipNetwork);
 
     // Duas
     $("duas-list").innerHTML = state.duas
@@ -2104,33 +2216,36 @@
       });
     }
 
-    // Curated daily Hadiths + Full 9-Book Authentic Hadith Reader
-    if ($("hadiths-count-pill")) $("hadiths-count-pill").textContent = state.lang === "bn" ? "৯টি পূর্ণাঙ্গ গ্রন্থ" : "9 Hadith Books";
+    // Curated daily Hadiths + Full 8-Book Arabic+Bengali Hadith Reader
+    if ($("hadiths-count-pill")) $("hadiths-count-pill").textContent = state.lang === "bn" ? "৮টি পূর্ণাঙ্গ গ্রন্থ" : "8 Hadith Books";
     if ($("hadiths-library-list")) {
       const hList = state.hadiths && state.hadiths.length ? state.hadiths : (state.hadith ? [state.hadith] : []);
       $("hadiths-library-list").innerHTML = hList
         .map(
           (h) => `
         <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
-          <p style="margin:0; line-height:1.6;">“${escapeHtml(state.lang === "bn" ? h.text_bn : h.text_en)}”</p>
-          <span class="pill gold">${escapeHtml(state.lang === "bn" ? h.source_bn : h.source_en)}</span>
+          <p style="margin:0; line-height:1.6;">“${escapeHtml(h.text_bn || h.text_en)}”</p>
+          <span class="pill gold">${escapeHtml(h.source_bn || h.source_en)}</span>
         </article>`
         )
         .join("");
     }
-    initHadithBooksReader();
+    if (!skipNetwork) {
+      initHadithBooksReader();
+    } else {
+      renderHadithBookList();
+    }
   }
 
   const HADITH_BOOKS_CONFIG = {
-    bukhari: { bn: "সহীহ আল-বুখারী", en: "Sahih al-Bukhari", hasBn: true },
-    muslim: { bn: "সহীহ মুসলিম", en: "Sahih Muslim", hasBn: true },
-    abudawud: { bn: "সুনান আবু দাউদ", en: "Sunan Abu Dawud", hasBn: true },
-    tirmidhi: { bn: "জামে আত-তিরমিযী", en: "Jami at-Tirmidhi", hasBn: true },
-    nasai: { bn: "সুনান আন-নাসায়ী", en: "Sunan an-Nasa'i", hasBn: true },
-    ibnmajah: { bn: "সুনান ইবনে মাজাহ", en: "Sunan Ibn Majah", hasBn: true },
-    malik: { bn: "মুয়াত্তা ইমাম মালিক", en: "Muwatta Malik", hasBn: true },
-    nawawi: { bn: "ইমাম নাওয়াওয়ীর ৪০ হাদিস", en: "40 Hadith an-Nawawi", hasBn: true },
-    qudsi: { bn: "৪০ হাদিসে কুদসি", en: "40 Hadith Qudsi", hasBn: false },
+    bukhari: { bn: "সহীহ আল-বুখারী", en: "Sahih al-Bukhari (Bengali + Arabic)", hasBn: true },
+    muslim: { bn: "সহীহ মুসলিম", en: "Sahih Muslim (Bengali + Arabic)", hasBn: true },
+    abudawud: { bn: "সুনান আবু দাউদ", en: "Sunan Abu Dawud (Bengali + Arabic)", hasBn: true },
+    tirmidhi: { bn: "জামে আত-তিরমিযী", en: "Jami at-Tirmidhi (Bengali + Arabic)", hasBn: true },
+    nasai: { bn: "সুনান আন-নাসায়ী", en: "Sunan an-Nasa'i (Bengali + Arabic)", hasBn: true },
+    ibnmajah: { bn: "সুনান ইবনে মাজাহ", en: "Sunan Ibn Majah (Bengali + Arabic)", hasBn: true },
+    malik: { bn: "মুয়াত্তা ইমাম মালিক", en: "Muwatta Malik (Bengali + Arabic)", hasBn: true },
+    nawawi: { bn: "ইমাম নাওয়াওয়ীর ৪০ হাদিস", en: "40 Hadith Nawawi (Bengali + Arabic)", hasBn: true },
   };
 
   async function initHadithBooksReader() {
@@ -2267,8 +2382,7 @@
               </div>
             </div>
             ${h.ar ? `<p dir="rtl" lang="ar" style="margin:0; font-family:'Amiri',serif; font-size:1.25rem; line-height:1.9;">${escapeHtml(h.ar)}</p>` : ""}
-            ${h.bn ? `<p style="margin:0; line-height:1.65;"><strong>বাংলা:</strong> ${escapeHtml(h.bn)}</p>` : ""}
-            ${h.en ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary); line-height:1.55;"><strong>English:</strong> ${escapeHtml(h.en)}</p>` : ""}
+            ${h.bn ? `<p style="margin:0; line-height:1.65;"><strong>অর্থ ও অনুবাদ:</strong> ${escapeHtml(h.bn)}</p>` : ""}
           </article>`;
       })
       .join("");
@@ -2444,27 +2558,40 @@
 
   function renderClassAttendanceCard() {
     const pill = $("class-att-status-pill");
+    const modePill = $("class-att-mode-pill");
     const detail = $("class-att-detail");
     const codeInput = $("att-access-code");
+    const toggleBtn = $("btn-att-toggle-code");
     const bn = state.lang === "bn";
     const att = state.attendance;
     if (!pill || !detail) return;
+    if (modePill) {
+      modePill.className = `pill ${state.attendanceSessionActive ? "gold" : "success"}`;
+      modePill.textContent = state.attendanceSessionActive
+        ? (bn ? "ক্লাস কোড সক্রিয়" : "Code Mode Active")
+        : (bn ? "স্বয়ংক্রিয় ১-ট্যাপ" : "Auto 1-Tap");
+    }
     if (codeInput) {
-      codeInput.placeholder = state.attendanceSessionActive
-        ? (bn ? "ক্লাস কোড (যেমন: 4821)" : "Classroom code (e.g. 4821)")
-        : (bn ? "স্বয়ংক্রিয় মোড (কোড খালি রাখুন)" : "Auto mode (leave blank)");
+      if (state.attendanceSessionActive) {
+        codeInput.classList.remove("hidden");
+        codeInput.placeholder = bn ? "ক্লাস কোড (যেমন: 4821)" : "Classroom code (e.g. 4821)";
+      }
+    }
+    if (toggleBtn) {
+      toggleBtn.classList.toggle("hidden", state.attendanceSessionActive);
+      toggleBtn.textContent = bn ? "কোড থাকলে দিন" : "Have Code?";
     }
     if (!att) {
       pill.className = "pill";
       pill.textContent = bn ? "আজ এখনো প্রবেশ করেননি" : "Not Checked In";
       detail.textContent = state.attendanceSessionActive
-        ? (bn ? "ক্লাসরুমে দেওয়া কোড লিখে Check-In ও ক্লাস শেষে Check-Out করুন।" : "Enter classroom code to Check-In and Check-Out.")
-        : (bn ? "স্বয়ংক্রিয় হাজিরা চালু: কোড ছাড়াই সরাসরি 'ক্লাসে প্রবেশ (Check-In)' বাটনে ট্যাপ করুন।" : "Auto Attendance Active: Tap Check-In directly without any code.");
+        ? (bn ? "বোর্ডে দেওয়া কোড লিখে Check-In ও ক্লাস শেষে Check-Out করুন।" : "Enter board code to Check-In and Check-Out.")
+        : (bn ? "স্বয়ংক্রিয় হাজিরা চালু: সরাসরি 'ক্লাসে প্রবেশ (Check-In)' বাটনে ট্যাপ করুন।" : "Auto Attendance: Just tap Check-In when class starts.");
       return;
     }
     if (att.check_out_at) {
       pill.className = "pill success";
-      pill.textContent = bn ? "হাজিরা সম্পন্ন" : "Attendance Completed";
+      pill.textContent = bn ? "হাজিরা সম্পন্ন" : "Completed";
       detail.textContent = `${bn ? "প্রবেশ" : "In"}: ${att.check_in_at} • ${bn ? "প্রস্থান" : "Out"}: ${att.check_out_at}`;
     } else {
       pill.className = "pill gold";
@@ -2482,14 +2609,14 @@
     } catch (e) {}
   }
 
-  function renderAll() {
+  function renderAll(skipNetwork = false) {
     renderProfileUI();
     renderBanner();
     renderHadith();
     renderTakbirTab();
     renderClassAttendanceCard();
     renderChecklistTab();
-    renderLibraryTab();
+    renderLibraryTab(skipNetwork);
     renderCommunityTab();
   }
 
@@ -2999,9 +3126,20 @@
         if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.remove("hidden");
         for (const item of queue) {
           if (quranPlayAllAbort) break;
-          await playAyahMp3OrTts(item.globalNum, item.ar);
+          await playAyahMp3OrTts(item.globalNum, item.ar, item.ref);
         }
         if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
+      });
+    }
+
+    if ($("btn-att-toggle-code")) {
+      $("btn-att-toggle-code").addEventListener("click", () => {
+        if ($("att-access-code")) {
+          $("att-access-code").classList.toggle("hidden");
+          if (!$("att-access-code").classList.contains("hidden")) {
+            $("att-access-code").focus();
+          }
+        }
       });
     }
 
@@ -3103,6 +3241,7 @@
       if (idx >= 0) state.extras[idx] = merged;
       else state.extras.unshift(merged);
       await saveWithOfflineFallback("/api/extras/log", payload);
+      renderExtrasForm();
       renderPersonalGoals();
     };
     $("save-extras-btn").addEventListener("click", saveExtras);

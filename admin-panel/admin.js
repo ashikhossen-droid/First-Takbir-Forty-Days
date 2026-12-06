@@ -170,6 +170,10 @@
     const bn = state.lang === "bn";
     document.documentElement.lang = state.lang;
 
+    if ($("lang-toggle")) {
+      $("lang-toggle").textContent = bn ? "বাংলা ✓ | English" : "English ✓ | বাংলা";
+    }
+    if ($("lbl-adm-sec-badge")) $("lbl-adm-sec-badge").textContent = bn ? "সুরক্ষিত ও যাচাইকৃত" : "Protected Access";
     if ($("adm-institute-name")) $("adm-institute-name").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট" : "As-Sunnah Skill Development Institute";
     if ($("adm-institute-tagline")) $("adm-institute-tagline").textContent = bn ? "নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি" : "Consistent Muhasaba, Continuous Growth";
 
@@ -256,6 +260,27 @@
     $("lbl-adm-p-day").textContent = bn ? "দিন (১–৪০)" : "Day (1–40)";
     $("lbl-adm-p-waqt").textContent = bn ? "ওয়াক্ত" : "Waqt";
     $("lbl-adm-p-status").textContent = bn ? "অবস্থা" : "Status";
+    if ($("adm-p-status")) {
+      const curSt = $("adm-p-status").value || "jamaah_takbir";
+      $("adm-p-status").innerHTML = bn
+        ? `<option value="jamaah_takbir">তাকবীরে উলা</option><option value="jamaah_late">জামাত (দেরিতে)</option><option value="alone">একাকী পড়া</option><option value="qaza">ক্বাযা আদায়</option><option value="missed">পড়া হয়নি</option>`
+        : `<option value="jamaah_takbir">Takbir-e-Ula</option><option value="jamaah_late">In Jama'ah (Late)</option><option value="alone">Prayed Alone</option><option value="qaza">Qaza</option><option value="missed">Missed</option>`;
+      $("adm-p-status").value = curSt;
+    }
+    if ($("inspector-month-filter")) {
+      const curM = $("inspector-month-filter").value || "1";
+      $("inspector-month-filter").innerHTML = bn
+        ? `<option value="1">মাস ১</option><option value="2">মাস ২</option><option value="3">মাস ৩</option><option value="4">মাস ৪</option><option value="all">সব মাস (ইতিহাস)</option>`
+        : `<option value="1">Month 1</option><option value="2">Month 2</option><option value="3">Month 3</option><option value="4">Month 4</option><option value="all">All Months (History)</option>`;
+      $("inspector-month-filter").value = curM;
+    }
+    if ($("cu-role")) {
+      const curRole = $("cu-role").value || "admin";
+      $("cu-role").innerHTML = bn
+        ? `<option value="admin">Admin (পূর্ণ নিয়ন্ত্রণ)</option><option value="scholar">Scholar (স্কলার)</option><option value="student">Student (শিক্ষার্থী)</option>`
+        : `<option value="admin">Admin (Full Control)</option><option value="scholar">Scholar (Scholar)</option><option value="student">Student (Student)</option>`;
+      $("cu-role").value = curRole;
+    }
     $("lbl-adm-p-time").textContent = bn ? "সময়" : "Time";
     $("lbl-adm-p-desc").textContent = bn ? "সংশোধন নোট / কারণ" : "Override Note / Reason";
     $("adm-p-desc").placeholder = bn ? "অ্যাডমিন কর্তৃক সংশোধিত..." : "Corrected by admin...";
@@ -678,6 +703,13 @@
     }
 
     // Render Extras, Feedback, and Quiz Attempts inside Student Inspector
+    const fastingLabelMap = {
+      none: bn ? "রোজা রাখেনি" : "Did not fast",
+      mon_thu: bn ? "সোম ও বৃহঃ সুন্নত" : "Mon / Thu Sunnah",
+      ayyam_beed: bn ? "আইয়ামে বীয (১৩-১৫)" : "Ayyamul Beed (13-15)",
+      ramadan_fard: bn ? "ফরজ / ক্বাযা রোজা" : "Fard / Qaza Fast",
+      other: bn ? "অন্যান্য নফল রোজা" : "Other Nafl Fast",
+    };
     if ($("inspector-extras")) {
       $("inspector-extras").innerHTML = extras.length
         ? `<table><thead><tr><th>${bn ? "তারিখ" : "Date"}</th><th>${bn ? "রোজা" : "Fasting"}</th><th>${bn ? "কুরআন" : "Qur'an"}</th><th>${bn ? "সাদাকাহ/নোট" : "Sadaqah/Note"}</th></tr></thead>
@@ -685,7 +717,7 @@
              .map(
                (ex) => `<tr>
                  <td>${escapeHtml(ex.log_date)}</td>
-                 <td>${escapeHtml(ex.fasting_type || "none")}</td>
+                 <td>${escapeHtml(fastingLabelMap[ex.fasting_type] || ex.fasting_type || fastingLabelMap.none)}</td>
                  <td>${ex.quran_pages || 0}</td>
                  <td>${ex.sadaqah_done ? "✓ " : ""}${escapeHtml(ex.sadaqah_note || ex.journal_note || "—")}</td>
                </tr>`
@@ -1019,6 +1051,7 @@
     renderOverview();
     renderAdminAttendance();
     renderStudentsTable();
+    if (state.selectedStudentDetail) renderStudentInspector();
     renderBatchSummary();
     renderResourcesAndQuizzes();
     renderQA(forceQA);
@@ -1513,16 +1546,66 @@
       }
     });
 
-    const generateQuestionsFor = (count) => {
+    const extractPdfText = async (arrayBuf) => {
+      try {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+            "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+          const doc = await window.pdfjsLib.getDocument({ data: arrayBuf }).promise;
+          const pages = Math.min(doc.numPages, 35);
+          const chunks = [];
+          for (let p = 1; p <= pages; p++) {
+            const page = await doc.getPage(p);
+            const tc = await page.getTextContent();
+            chunks.push(tc.items.map((it) => it.str || "").join(" "));
+          }
+          const full = chunks.join("\n").replace(/\s+/g, " ").trim();
+          if (full.length >= 25) return full;
+        }
+      } catch (e) {}
+      try {
+        const txt = new TextDecoder("utf-8", { fatal: false }).decode(arrayBuf.slice(0, 250000));
+        return (txt.match(/[A-Za-z0-9\u0980-\u09FF ,.;:'"?!()-]{18,}/g) || [])
+          .filter((s) => !/obj|endobj|stream|PDF|FontDescriptor|MediaBox|Filter|FlateDecode/i.test(s))
+          .slice(0, 20)
+          .join("\n");
+      } catch (e) {
+        return "";
+      }
+    };
+
+    const generateQuestionsFor = async (count) => {
       const selId = Number($("quiz-resource-sel").value);
       const targetRes = state.resources.find((r) => r.id === selId) || null;
+      const stEl = $("quiz-pdf-parse-status");
+      let extractedPdf = "";
+      if (targetRes && targetRes.file_name) {
+        if (stEl) {
+          stEl.textContent = bn() ? "পিডিএফ ফাইল বিশ্লেষণ করে প্রশ্ন তৈরি হচ্ছে..." : "Parsing PDF pages and generating questions...";
+          stEl.classList.remove("hidden");
+        }
+        try {
+          const dlRes = await fetch(`${API_BASE}/api/resources/${targetRes.id}/download`, {
+            headers: state.token ? { Authorization: `Bearer ${state.token}` } : {},
+          });
+          if (dlRes.ok) {
+            const ab = await dlRes.arrayBuffer();
+            extractedPdf = await extractPdfText(ab);
+          }
+        } catch (e) {}
+      }
       if (typeof window.buildAutoQuizLines === "function") {
-        $("quiz-bulk-text").value = window.buildAutoQuizLines(count, targetRes);
+        $("quiz-bulk-text").value = window.buildAutoQuizLines(count, targetRes, extractedPdf);
       }
       if (!$("quiz-title-bn").value.trim() && targetRes) {
         $("quiz-title-bn").value = bn()
           ? `${targetRes.title_bn} — মূল্যায়ন কুইজ (${count} প্রশ্ন)`
           : `${targetRes.title_en || targetRes.title_bn} — Quiz (${count} Qs)`;
+      }
+      if (stEl) {
+        stEl.textContent = extractedPdf
+          ? (bn() ? `পিডিএফ থেকে পাঠ্যাংশ সংগ্রহ করে ${count}টি অর্থবহ প্রশ্ন তৈরি হয়েছে।` : `Extracted text from PDF and generated ${count} questions.`)
+          : (bn() ? `${count}টি প্রশ্ন তৈরি হয়েছে।` : `Generated ${count} questions.`);
       }
       showToast(bn() ? `${count}টি প্রশ্ন তৈরি করা হয়েছে। "কুইজ সংরক্ষণ করুন" চাপুন।` : `Generated ${count} questions. Click Save Quiz.`);
     };
@@ -1733,14 +1816,10 @@
         const f = $("res-file").files && $("res-file").files[0];
         if (!f || $("res-content").value.trim()) return;
         try {
-          const buf = await f.slice(0, 200000).arrayBuffer();
-          const txt = new TextDecoder("utf-8", { fatal: false }).decode(buf);
-          const readable = (txt.match(/[A-Za-z0-9\u0980-\u09FF ,.;:'"?!()-]{18,}/g) || [])
-            .filter((s) => !/obj|endobj|stream|PDF|FontDescriptor|MediaBox|Filter|FlateDecode/i.test(s))
-            .slice(0, 12)
-            .join("\n");
-          if (readable && !$("res-content").value.trim()) {
-            $("res-content").value = readable.slice(0, 1200);
+          const buf = await f.arrayBuffer();
+          const parsed = await extractPdfText(buf);
+          if (parsed && !$("res-content").value.trim()) {
+            $("res-content").value = parsed.slice(0, 2500);
           }
         } catch (e) {}
       });

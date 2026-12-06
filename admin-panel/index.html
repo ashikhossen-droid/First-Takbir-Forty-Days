@@ -49,8 +49,11 @@
 
   <!-- Admin Login -->
   <main id="admin-login-view" style="min-height:80vh; display:grid; place-items:center; padding:16px;">
-    <section class="card stack-md" style="width:100%; max-width:440px;">
-      <h2 style="margin:0;" id="lbl-admin-login">অ্যাডমিন / স্কলার লগইন</h2>
+    <section class="card stack-md security-login-card" style="width:100%; max-width:440px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h2 style="margin:0;" id="lbl-admin-login">অ্যাডমিন / স্কলার লগইন</h2>
+        <span class="pill success" id="lbl-adm-sec-badge">সুরক্ষিত ও যাচাইকৃত</span>
+      </div>
       <form id="admin-login-form" class="stack-md">
         <div class="field">
           <label for="admin-contact" id="lbl-admin-contact">অ্যাডমিন জিমেইল / মোবাইল</label>
@@ -357,11 +360,11 @@
                 <div class="field">
                   <label for="adm-p-status" id="lbl-adm-p-status">অবস্থা</label>
                   <select class="select" id="adm-p-status">
-                    <option value="jamaah_takbir">Takbir-e-Ula (প্রথম তাকবীর)</option>
-                    <option value="jamaah_late">In Jama'ah (জামাত)</option>
-                    <option value="alone">Alone (একাকী)</option>
-                    <option value="qaza">Qaza (ক্বাযা)</option>
-                    <option value="missed">Missed (পড়া হয়নি)</option>
+                    <option value="jamaah_takbir">তাকবীরে উলা</option>
+                    <option value="jamaah_late">জামাত (দেরিতে)</option>
+                    <option value="alone">একাকী পড়া</option>
+                    <option value="qaza">ক্বাযা আদায়</option>
+                    <option value="missed">পড়া হয়নি</option>
                   </select>
                 </div>
               </div>
@@ -489,6 +492,7 @@
               <button type="button" class="btn btn-sm" id="btn-gen-100">১০০টি প্রশ্ন তৈরি</button>
               <button type="submit" class="btn btn-primary" id="btn-save-quiz">কুইজ সংরক্ষণ করুন</button>
             </div>
+            <small class="brand-subtitle hidden" id="quiz-pdf-parse-status"></small>
           </form>
         </section>
       </div>
@@ -586,6 +590,7 @@
   </div>
 
   <div class="toast hidden" id="admin-toast" role="status"></div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="quiz-bank.js"></script>
   <script src="admin.js"></script>
 </body>
