@@ -1111,6 +1111,46 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect(attAdminList.status).toBe(200);
 		expect((attAdminList.data as { attendance: unknown[] }).attendance.length).toBeGreaterThanOrEqual(1);
 
+		// Strict Classroom Attendance Policy: Closed Session, GPS Geofence (50m vs 150m away), and Device Lock
+		const polRes = await apiJson("/api/admin/attendance/policy", {
+			method: "POST",
+			token: aToken,
+			body: {
+				batch_id: batch1Id,
+				require_active_session: true,
+				require_device_lock: true,
+				center_lat: 23.8103,
+				center_lng: 90.4125,
+				radius_m: 50,
+			},
+		});
+		expect(polRes.status).toBe(200);
+		expect((await apiJson("/api/admin/attendance/session", { method: "POST", token: aToken, body: { batch_id: batch1Id, mode: "close" } })).status).toBe(200);
+		expect((await apiJson("/api/attendance/check-in", { method: "POST", token: sToken3, body: { access_code: "7799", device_id: "dev-stu-3", lat: 23.8103, lng: 90.4125 } })).status).toBe(403);
+
+		const sessTimed = await apiJson("/api/admin/attendance/session", {
+			method: "POST",
+			token: aToken,
+			body: { batch_id: batch1Id, access_code: "5566", duration_minutes: 10 },
+		});
+		expect(sessTimed.status).toBe(201);
+		expect((sessTimed.data as { expires_at: string }).expires_at).toBeTruthy();
+
+		// Missing GPS -> 403; ~150m away -> 403
+		expect((await apiJson("/api/attendance/check-in", { method: "POST", token: sToken3, body: { access_code: "5566", device_id: "dev-stu-3" } })).status).toBe(403);
+		expect((await apiJson("/api/attendance/check-in", { method: "POST", token: sToken3, body: { access_code: "5566", device_id: "dev-stu-3", lat: 23.81165, lng: 90.4125 } })).status).toBe(403);
+
+		// Inside 50m with device_id -> 200
+		expect((await apiJson("/api/attendance/check-in", { method: "POST", token: sToken3, body: { access_code: "5566", device_id: "dev-stu-3", lat: 23.8104, lng: 90.4125 } })).status).toBe(200);
+		// Another student cannot reuse the same device_id on the same day -> 403
+		const demoLogin = await apiJson("/api/auth/login", { method: "POST", body: { contact: "01700000001", password: "123456" } });
+		const demoTok = (demoLogin.data as { token: string }).token;
+		expect((await apiJson("/api/attendance/check-in", { method: "POST", token: demoTok, body: { access_code: "5566", device_id: "dev-stu-3", lat: 23.8104, lng: 90.4125 } })).status).toBe(403);
+		// Student 3 cannot check-out from a different device -> 403, but succeeds from dev-stu-3 -> 200
+		expect((await apiJson("/api/attendance/check-out", { method: "POST", token: sToken3, body: { access_code: "5566", device_id: "dev-other", lat: 23.8104, lng: 90.4125 } })).status).toBe(403);
+		expect((await apiJson("/api/attendance/check-out", { method: "POST", token: sToken3, body: { access_code: "5566", device_id: "dev-stu-3", lat: 23.8104, lng: 90.4125 } })).status).toBe(200);
+		expect((await apiJson(`/api/admin/students/${sid}/reset-device`, { method: "POST", token: aToken, body: {} })).status).toBe(200);
+
 		const allStuRes = await apiJson("/api/resources", { token: sToken3 });
 		expect(
 			(allStuRes.data as { resources: Array<{ title_bn: string }> }).resources.some((r) =>

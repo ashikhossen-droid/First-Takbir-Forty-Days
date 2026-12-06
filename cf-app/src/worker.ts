@@ -47,8 +47,258 @@ type DbUser = {
 	start_date: string;
 	prayer_times_json: string;
 	avatar_url?: string;
+	bound_device_id?: string;
 	created_at: string;
 };
+
+type AttendancePolicy = {
+	batch_id: number;
+	require_active_session: number;
+	require_device_lock: number;
+	center_lat: number | null;
+	center_lng: number | null;
+	radius_m: number;
+	allowed_ip: string;
+};
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+	const toRad = (deg: number) => (deg * Math.PI) / 180;
+	const R = 6371000;
+	const dLat = toRad(lat2 - lat1);
+	const dLng = toRad(lng2 - lng1);
+	const a =
+		Math.sin(dLat / 2) ** 2 +
+		Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+	return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function ipMatchesAllowed(clientIp: string, allowedRaw: string): boolean {
+	const clean = (clientIp || "").trim();
+	const rules = (allowedRaw || "")
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
+	if (rules.length === 0) return true;
+	if (!clean) return false;
+	return rules.some((rule) => (rule.endsWith(".") ? clean.startsWith(rule) : clean === rule));
+}
+
+async function resolveAttendancePolicy(db: D1Database, batchId: number): Promise<AttendancePolicy> {
+	const row = await db
+		.prepare(
+			`SELECT * FROM attendance_policies WHERE batch_id IN (?, 0) ORDER BY CASE WHEN batch_id = ? THEN 0 ELSE 1 END LIMIT 1`,
+		)
+		.bind(batchId, batchId)
+		.first<AttendancePolicy>();
+	return (
+		row ?? {
+			batch_id: 0,
+			require_active_session: 0,
+			require_device_lock: 1,
+			center_lat: null,
+			center_lng: null,
+			radius_m: 150,
+			allowed_ip: "",
+		}
+	);
+}
+
+async function getActiveClassSession(
+	db: D1Database,
+	today: string,
+	batchId: number,
+	nowIso: string,
+): Promise<{ id: number; batch_id: number | null; session_date: string; access_code: string; expires_at: string } | null> {
+	const rows = await db
+		.prepare(
+			`SELECT * FROM class_sessions
+			 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+			 ORDER BY id DESC LIMIT 5`,
+		)
+		.bind(today, batchId)
+		.all<{ id: number; batch_id: number | null; session_date: string; access_code: string; expires_at: string }>();
+	for (const s of rows.results ?? []) {
+		if (!s.expires_at || s.expires_at >= nowIso) {
+			return s;
+		}
+	}
+	return null;
+}
+
+function getClientIp(request: Request): string {
+	const cfIp = request.headers.get("CF-Connecting-IP") || "";
+	if (cfIp.trim()) return cfIp.trim();
+	const fwd = request.headers.get("X-Forwarded-For") || "";
+	return fwd.split(",")[0]?.trim() || "";
+}
+
+async function verifyAttendanceRestrictions(params: {
+	db: D1Database;
+	user: DbUser;
+	policy: AttendancePolicy;
+	sess: { id: number; access_code: string; expires_at: string } | null;
+	code: string;
+	action: "check-in" | "check-out";
+	data: Record<string, unknown>;
+	clientIp: string;
+	today: string;
+	existingAtt?: { id: number; device_id?: string; verified_code: string } | null;
+}): Promise<{ error?: Response; deviceId: string; lat: number | null; lng: number | null; distanceM: number | null }> {
+	const { db, user, policy, sess, code, action, data, clientIp, today, existingAtt } = params;
+	if (sess) {
+		if (!code) {
+			return {
+				error: jsonResponse(400, {
+					error: "Class access code required",
+					error_bn: "ক্লাসরুম হাজিরা পিন / কোড লিখুন।",
+				}),
+				deviceId: "",
+				lat: null,
+				lng: null,
+				distanceM: null,
+			};
+		}
+		if (sess.access_code.toUpperCase() !== code) {
+			return {
+				error: jsonResponse(403, {
+					error: "Invalid or expired classroom code",
+					error_bn: "ক্লাসরুম হাজিরা পিন সঠিক নয় অথবা সময় শেষ হয়ে গেছে।",
+				}),
+				deviceId: "",
+				lat: null,
+				lng: null,
+				distanceM: null,
+			};
+		}
+	} else if (policy.require_active_session === 1) {
+		return {
+			error: jsonResponse(403, {
+				error: "No active classroom session",
+				error_bn: "এই মুহূর্তে কোনো সক্রিয় ক্লাস সেশন বা পিন চালু নেই।",
+			}),
+			deviceId: "",
+			lat: null,
+			lng: null,
+			distanceM: null,
+		};
+	}
+
+	let lat: number | null = null;
+	let lng: number | null = null;
+	let distanceM: number | null = null;
+	if (data.lat !== undefined && data.lat !== null && data.lng !== undefined && data.lng !== null) {
+		const pLat = Number(data.lat);
+		const pLng = Number(data.lng);
+		if (Number.isFinite(pLat) && Number.isFinite(pLng) && pLat >= -90 && pLat <= 90 && pLng >= -180 && pLng <= 180) {
+			lat = pLat;
+			lng = pLng;
+		}
+	}
+	if (policy.center_lat !== null && policy.center_lng !== null) {
+		if (lat === null || lng === null) {
+			return {
+				error: jsonResponse(403, {
+					error: "GPS location required for classroom attendance",
+					error_bn: "ক্লাসরুমের অবস্থান যাচাই করতে ডিভাইসের Location (GPS) চালু করে অনুমতি দিন।",
+				}),
+				deviceId: "",
+				lat: null,
+				lng: null,
+				distanceM: null,
+			};
+		}
+		distanceM = Math.round(haversineMeters(lat, lng, policy.center_lat, policy.center_lng));
+		const maxR = Math.max(20, Number(policy.radius_m) || 150);
+		if (distanceM > maxR) {
+			return {
+				error: jsonResponse(403, {
+					error: `Outside authorized classroom zone (${distanceM}m away, max ${maxR}m)`,
+					error_bn: `আপনি ক্লাসরুমের অনুমোদিত সীমানার বাইরে আছেন (${distanceM} মিটার দূরে; অনুমোদিত ${maxR} মিটার)।`,
+				}),
+				deviceId: "",
+				lat,
+				lng,
+				distanceM,
+			};
+		}
+	}
+
+	if (policy.allowed_ip && !ipMatchesAllowed(clientIp, policy.allowed_ip)) {
+		return {
+			error: jsonResponse(403, {
+				error: "Attendance allowed only from authorized classroom network",
+				error_bn: "শুধুমাত্র অনুমোদিত ক্লাসরুম ওয়াই-ফাই / নেটওয়ার্ক থেকে হাজিরা দেওয়া যাবে।",
+			}),
+			deviceId: "",
+			lat,
+			lng,
+			distanceM,
+		};
+	}
+
+	const deviceId = asStr(data.device_id).slice(0, 120);
+	if (policy.require_device_lock === 1) {
+		if (policy.require_active_session === 1 && !deviceId) {
+			return {
+				error: jsonResponse(400, {
+					error: "Device identifier required",
+					error_bn: "ডিভাইস শনাক্ত করা যায়নি; পেজ রিফ্রেশ করে আবার চেষ্টা করুন।",
+				}),
+				deviceId: "",
+				lat,
+				lng,
+				distanceM,
+			};
+		}
+		if (deviceId) {
+			if (policy.require_active_session === 1 && user.bound_device_id && user.bound_device_id !== deviceId) {
+				return {
+					error: jsonResponse(403, {
+						error: "Account bound to another authorized device",
+						error_bn: "আপনার অ্যাকাউন্টটি অন্য একটি অনুমোদিত ডিভাইসে যুক্ত। ডিভাইস বদলালে অ্যাডমিনের মাধ্যমে রিসেট করান।",
+					}),
+					deviceId,
+					lat,
+					lng,
+					distanceM,
+				};
+			}
+			if (action === "check-in") {
+				const usedByOther = await db
+					.prepare(
+						"SELECT id FROM class_attendance WHERE session_date = ? AND device_id = ? AND user_id != ? LIMIT 1",
+					)
+					.bind(today, deviceId, user.id)
+					.first();
+				if (usedByOther) {
+					return {
+						error: jsonResponse(403, {
+							error: "This device already logged attendance for another student today",
+							error_bn: "এই ডিভাইস থেকে আজ ইতিমধ্যে অন্য একজনের হাজিরা রেকর্ড হয়েছে; নিজস্ব ডিভাইস ব্যবহার করুন।",
+						}),
+						deviceId,
+						lat,
+						lng,
+						distanceM,
+					};
+				}
+			} else if (action === "check-out" && existingAtt?.device_id && existingAtt.device_id !== deviceId) {
+				return {
+					error: jsonResponse(403, {
+						error: "Check-Out must be submitted from the same device used for Check-In",
+						error_bn: "যে ডিভাইস দিয়ে প্রবেশ (Check-In) করেছেন, সেই একই ডিভাইস দিয়ে প্রস্থান (Check-Out) করতে হবে।",
+					}),
+					deviceId,
+					lat,
+					lng,
+					distanceM,
+				};
+			}
+		}
+	}
+
+	return { deviceId, lat, lng, distanceM };
+}
 
 const CORS_HEADERS: Record<string, string> = {
 	"Access-Control-Allow-Origin": "*",
@@ -496,21 +746,26 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const auth = await requireUser(request, url, db);
 				if ("error" in auth) return auth.error;
 				const today = todayBdStr();
-				const sess = await db
-					.prepare(
-						`SELECT id, batch_id, session_date FROM class_sessions
-						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-						 ORDER BY id DESC LIMIT 1`,
-					)
-					.bind(today, auth.user.batch_id)
-					.first();
-				const att = await db
-					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
-					.bind(auth.user.id, today)
-					.first();
+				const now = nowBdIso();
+				const [sess, policy, att] = await Promise.all([
+					getActiveClassSession(db, today, auth.user.batch_id, now),
+					resolveAttendancePolicy(db, auth.user.batch_id),
+					db
+						.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
+						.bind(auth.user.id, today)
+						.first(),
+				]);
 				return jsonResponse(200, {
 					today,
 					active_session_exists: Boolean(sess),
+					session_expires_at: sess?.expires_at || "",
+					policy: {
+						require_active_session: policy.require_active_session === 1,
+						require_device_lock: policy.require_device_lock === 1,
+						location_required: policy.center_lat !== null && policy.center_lng !== null,
+						radius_m: policy.radius_m,
+						ip_required: Boolean(policy.allowed_ip),
+					},
 					attendance: att ?? null,
 				});
 			}
@@ -1072,18 +1327,20 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if ("error" in auth) return auth.error;
 				const targetDate = asStr(url.searchParams.get("date")) || todayBdStr();
 				const batchRaw = url.searchParams.get("batch_id") || "all";
+				const batchIdNum = batchRaw && batchRaw !== "all" ? parseIntStrict(batchRaw, undefined, "batch_id") : 0;
+				const now = nowBdIso();
 				const sessionsRes = await db
 					.prepare(
 						`SELECT s.*, b.name AS batch_name
 						 FROM class_sessions s
 						 LEFT JOIN batches b ON b.id = s.batch_id
-						 WHERE s.session_date = ? AND s.is_active = 1
+						 WHERE s.session_date = ? AND s.is_active = 1 AND (s.expires_at = '' OR s.expires_at IS NULL OR s.expires_at >= ?)
 						 ORDER BY s.id DESC`,
 					)
-					.bind(targetDate)
+					.bind(targetDate, now)
 					.all();
 				let attSql = `
-					SELECT a.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name
+					SELECT a.*, u.name AS student_name, u.roll AS student_roll, u.bound_device_id, b.name AS batch_name
 					FROM class_attendance a
 					JOIN users u ON u.id = a.user_id
 					JOIN batches b ON b.id = a.batch_id
@@ -1091,12 +1348,17 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const attParams: unknown[] = [targetDate];
 				if (batchRaw && batchRaw !== "all") {
 					attSql += " AND a.batch_id = ?";
-					attParams.push(parseIntStrict(batchRaw, undefined, "batch_id"));
+					attParams.push(batchIdNum);
 				}
 				attSql += " ORDER BY a.check_in_at DESC";
-				const attRes = await db.prepare(attSql).bind(...attParams).all();
+				const [attRes, policy] = await Promise.all([
+					db.prepare(attSql).bind(...attParams).all(),
+					resolveAttendancePolicy(db, batchIdNum),
+				]);
 				return jsonResponse(200, {
 					date: targetDate,
+					admin_ip: getClientIp(request),
+					policy,
 					sessions: sessionsRes.results ?? [],
 					attendance: attRes.results ?? [],
 				});
@@ -1829,45 +2091,58 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if ("error" in auth) return auth.error;
 				const code = asStr(data.access_code).toUpperCase();
 				const today = todayBdStr();
-				const sess = await db
-					.prepare(
-						`SELECT * FROM class_sessions
-						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-						 ORDER BY id DESC LIMIT 1`,
-					)
-					.bind(today, auth.user.batch_id)
-					.first<{ id: number; access_code: string }>();
-				if (sess) {
-					if (!code) {
-						return jsonResponse(400, {
-							error: "Class access code required",
-							error_bn: "ক্লাসরুম হাজিরা কোড লিখুন।",
-						});
-					}
-					if (sess.access_code.toUpperCase() !== code) {
-						return jsonResponse(403, {
-							error: "Invalid or inactive classroom code",
-							error_bn: "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
-						});
-					}
-				}
-				const verifiedCode = sess ? code : (code || "AUTO");
 				const now = nowBdIso();
-				const ip =
-					request.headers.get("CF-Connecting-IP") ||
-					request.headers.get("X-Forwarded-For") ||
-					"";
+				const clientIp = getClientIp(request);
+				const [sess, policy] = await Promise.all([
+					getActiveClassSession(db, today, auth.user.batch_id, now),
+					resolveAttendancePolicy(db, auth.user.batch_id),
+				]);
+				const check = await verifyAttendanceRestrictions({
+					db,
+					user: auth.user,
+					policy,
+					sess,
+					code,
+					action: "check-in",
+					data,
+					clientIp,
+					today,
+				});
+				if (check.error) return check.error;
+				const verifiedCode = sess ? code : (code || "AUTO");
 				const ua = (request.headers.get("User-Agent") || "").slice(0, 180);
 				await db
 					.prepare(
-						`INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent)
-						 VALUES (?, ?, ?, ?, ?, ?, ?)
+						`INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent, device_id, check_in_lat, check_in_lng, check_in_distance_m)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 						 ON CONFLICT(user_id, session_date) DO UPDATE SET
 						     verified_code = excluded.verified_code,
-						     ip_address = excluded.ip_address`,
+						     ip_address = excluded.ip_address,
+						     device_id = CASE WHEN excluded.device_id != '' THEN excluded.device_id ELSE class_attendance.device_id END,
+						     check_in_lat = COALESCE(excluded.check_in_lat, class_attendance.check_in_lat),
+						     check_in_lng = COALESCE(excluded.check_in_lng, class_attendance.check_in_lng),
+						     check_in_distance_m = COALESCE(excluded.check_in_distance_m, class_attendance.check_in_distance_m)`,
 					)
-					.bind(auth.user.id, auth.user.batch_id, today, now, verifiedCode, ip, ua)
+					.bind(
+						auth.user.id,
+						auth.user.batch_id,
+						today,
+						now,
+						verifiedCode,
+						clientIp,
+						ua,
+						check.deviceId,
+						check.lat,
+						check.lng,
+						check.distanceM,
+					)
 					.run();
+				if (policy.require_device_lock === 1 && policy.require_active_session === 1 && check.deviceId && !auth.user.bound_device_id) {
+					await db
+						.prepare("UPDATE users SET bound_device_id = ? WHERE id = ?")
+						.bind(check.deviceId, auth.user.id)
+						.run();
+				}
 				const att = await db
 					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
 					.bind(auth.user.id, today)
@@ -1880,33 +2155,50 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if ("error" in auth) return auth.error;
 				const code = asStr(data.access_code).toUpperCase();
 				const today = todayBdStr();
+				const now = nowBdIso();
+				const clientIp = getClientIp(request);
 				const att = await db
 					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
 					.bind(auth.user.id, today)
-					.first<{ id: number; verified_code: string }>();
+					.first<{ id: number; device_id?: string; verified_code: string }>();
 				if (!att) {
 					return jsonResponse(400, {
 						error: "Check-in required first",
 						error_bn: "আগে ক্লাসে প্রবেশ (Check-In) রেকর্ড করুন।",
 					});
 				}
-				const sess = await db
-					.prepare(
-						`SELECT * FROM class_sessions
-						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-						 ORDER BY id DESC LIMIT 1`,
-					)
-					.bind(today, auth.user.batch_id)
-					.first<{ id: number; access_code: string }>();
-				if (sess && (!code || sess.access_code.toUpperCase() !== code)) {
-					return jsonResponse(403, {
-						error: "Active classroom code required for Check-Out",
-						error_bn: "ক্লাস শেষে প্রস্থানের জন্য বর্তমান ক্লাসরুম কোড দিন।",
-					});
-				}
+				const [sess, policy] = await Promise.all([
+					getActiveClassSession(db, today, auth.user.batch_id, now),
+					resolveAttendancePolicy(db, auth.user.batch_id),
+				]);
+				const check = await verifyAttendanceRestrictions({
+					db,
+					user: auth.user,
+					policy,
+					sess,
+					code,
+					action: "check-out",
+					data,
+					clientIp,
+					today,
+					existingAtt: att,
+				});
+				if (check.error) return check.error;
 				await db
-					.prepare("UPDATE class_attendance SET check_out_at = ?, verified_code = ? WHERE id = ?")
-					.bind(nowBdIso(), `${att.verified_code}->${code || att.verified_code}`, att.id)
+					.prepare(
+						`UPDATE class_attendance
+						 SET check_out_at = ?, verified_code = ?, check_out_lat = COALESCE(?, check_out_lat),
+						     check_out_lng = COALESCE(?, check_out_lng), check_out_distance_m = COALESCE(?, check_out_distance_m)
+						 WHERE id = ?`,
+					)
+					.bind(
+						now,
+						`${att.verified_code}->${code || att.verified_code}`,
+						check.lat,
+						check.lng,
+						check.distanceM,
+						att.id,
+					)
 					.run();
 				const updated = await db
 					.prepare("SELECT * FROM class_attendance WHERE id = ?")
@@ -1935,22 +2227,102 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						.bind(sessionDate, batchId)
 						.run();
 				}
+				const policyBatchId = batchId ?? 0;
 				if (mode === "auto") {
+					await db
+						.prepare(
+							`INSERT INTO attendance_policies (batch_id, require_active_session, updated_by, updated_at)
+							 VALUES (?, 0, ?, ?)
+							 ON CONFLICT(batch_id) DO UPDATE SET require_active_session = 0, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+						)
+						.bind(policyBatchId, auth.user.id, nowBdIso())
+						.run();
 					return jsonResponse(200, { ok: true, mode: "auto", batch_id: batchId, session_date: sessionDate });
 				}
+				if (mode === "close" || mode === "closed") {
+					await db
+						.prepare(
+							`INSERT INTO attendance_policies (batch_id, require_active_session, updated_by, updated_at)
+							 VALUES (?, 1, ?, ?)
+							 ON CONFLICT(batch_id) DO UPDATE SET require_active_session = 1, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+						)
+						.bind(policyBatchId, auth.user.id, nowBdIso())
+						.run();
+					return jsonResponse(200, { ok: true, mode: "closed", batch_id: batchId, session_date: sessionDate });
+				}
+				const durationMinutes =
+					data.duration_minutes !== undefined && data.duration_minutes !== null && asStr(data.duration_minutes) !== ""
+						? Math.max(0, Math.min(720, parseIntStrict(data.duration_minutes, 0, "duration_minutes")))
+						: 0;
+				const expiresAt = durationMinutes > 0 ? addMinutesBdIso(durationMinutes) : "";
 				const accessCode = asStr(data.access_code).toUpperCase() || randomOtp6().slice(0, 4);
+				const now = nowBdIso();
 				const ins = await db
 					.prepare(
-						"INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+						"INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, expires_at, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)",
 					)
-					.bind(batchId, sessionDate, accessCode, auth.user.id, nowBdIso())
+					.bind(batchId, sessionDate, accessCode, expiresAt, auth.user.id, now)
 					.run();
 				return jsonResponse(201, {
 					id: ins.meta.last_row_id,
 					batch_id: batchId,
 					session_date: sessionDate,
 					access_code: accessCode,
+					expires_at: expiresAt,
 				});
+			}
+
+			if (path === "/api/admin/attendance/policy") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rawBid = data.batch_id;
+				const batchRaw = rawBid === null || rawBid === undefined ? "" : asStr(rawBid);
+				const policyBatchId =
+					batchRaw && batchRaw !== "all" && batchRaw !== "0"
+						? parseIntStrict(batchRaw, undefined, "batch_id")
+						: 0;
+				const requireActive = data.require_active_session ? 1 : 0;
+				const requireDevice = data.require_device_lock === false || data.require_device_lock === 0 ? 0 : 1;
+				const rawLat = data.center_lat;
+				const rawLng = data.center_lng;
+				let centerLat: number | null = null;
+				let centerLng: number | null = null;
+				if (rawLat !== undefined && rawLat !== null && asStr(rawLat) !== "" && rawLng !== undefined && rawLng !== null && asStr(rawLng) !== "") {
+					const latN = Number(rawLat);
+					const lngN = Number(rawLng);
+					if (!Number.isFinite(latN) || !Number.isFinite(lngN) || latN < -90 || latN > 90 || lngN < -180 || lngN > 180) {
+						return jsonResponse(400, {
+							error: "Invalid GPS coordinates",
+							error_bn: "সঠিক GPS Latitude এবং Longitude দিন।",
+						});
+					}
+					centerLat = latN;
+					centerLng = lngN;
+				}
+				const radiusM =
+					data.radius_m !== undefined && data.radius_m !== null && asStr(data.radius_m) !== ""
+						? Math.max(20, Math.min(5000, parseIntStrict(data.radius_m, 150, "radius_m")))
+						: 150;
+				const allowedIp = asStr(data.allowed_ip).slice(0, 250);
+				const now = nowBdIso();
+				await db
+					.prepare(
+						`INSERT INTO attendance_policies (batch_id, require_active_session, require_device_lock, center_lat, center_lng, radius_m, allowed_ip, updated_by, updated_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(batch_id) DO UPDATE SET
+						     require_active_session = excluded.require_active_session,
+						     require_device_lock = excluded.require_device_lock,
+						     center_lat = excluded.center_lat,
+						     center_lng = excluded.center_lng,
+						     radius_m = excluded.radius_m,
+						     allowed_ip = excluded.allowed_ip,
+						     updated_by = excluded.updated_by,
+						     updated_at = excluded.updated_at`,
+					)
+					.bind(policyBatchId, requireActive, requireDevice, centerLat, centerLng, radiusM, allowedIp, auth.user.id, now)
+					.run();
+				const saved = await resolveAttendancePolicy(db, policyBatchId);
+				return jsonResponse(200, { ok: true, policy: saved });
 			}
 
 			if (path.startsWith("/api/admin/batches/") && path.endsWith("/settings")) {
@@ -2651,7 +3023,23 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					db.prepare("DELETE FROM admin_feedback WHERE student_id = ?").bind(sid),
 					db.prepare("DELETE FROM qa_questions WHERE user_id = ?").bind(sid),
 					db.prepare("DELETE FROM class_attendance WHERE user_id = ?").bind(sid),
+					db.prepare("UPDATE users SET bound_device_id = '' WHERE id = ?").bind(sid),
 				]);
+				return jsonResponse(200, { ok: true });
+			}
+
+			if (path.startsWith("/api/admin/students/") && path.endsWith("/reset-device")) {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const sid = parseIntStrict(parts[3], undefined, "student_id");
+				const upd = await db
+					.prepare("UPDATE users SET bound_device_id = '' WHERE id = ?")
+					.bind(sid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Student not found" });
+				}
 				return jsonResponse(200, { ok: true });
 			}
 
@@ -2976,6 +3364,7 @@ async function handleBackupDownload(db: D1Database, url: URL): Promise<Response>
 		"hadiths",
 		"class_sessions",
 		"class_attendance",
+		"attendance_policies",
 	];
 	const tables: Record<string, unknown[]> = {};
 	for (const tbl of tableNames) {

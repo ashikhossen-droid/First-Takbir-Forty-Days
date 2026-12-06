@@ -85,11 +85,9 @@
         <p class="pill warn hidden" id="login-error"></p>
         <p class="pill success hidden" id="login-success"></p>
         <button type="submit" class="btn btn-primary" id="btn-login-submit">প্রবেশ করুন</button>
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-gold btn-sm" id="demo-student-btn">১-ক্লিকে ডেমো শিক্ষার্থী প্যানেল দেখুন</button>
+        <div style="display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-sm" id="show-forgot-btn">পাসওয়ার্ড ভুলে গেছেন?</button>
         </div>
-        <p class="brand-subtitle" id="demo-hint">ডেমো শিক্ষার্থী: 01700000001 / 123456</p>
       </form>
 
       <!-- Register Form -->
@@ -255,11 +253,12 @@
           </div>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <input class="input hidden" id="att-access-code" type="text" maxlength="10" placeholder="ক্লাসরুম কোড (যেমন: 4821)" style="max-width:200px;" />
+          <input class="input hidden" id="att-access-code" type="text" maxlength="10" placeholder="ক্লাসরুম পিন / কোড (যেমন: 4821)" style="max-width:220px;" />
           <button type="button" class="btn btn-sm btn-primary" id="btn-att-checkin">ক্লাসে প্রবেশ (Check-In)</button>
           <button type="button" class="btn btn-sm btn-gold" id="btn-att-checkout">ক্লাস প্রস্থান (Check-Out)</button>
-          <button type="button" class="btn btn-sm" id="btn-att-toggle-code">ক্লাস কোড থাকলে দিন</button>
+          <button type="button" class="btn btn-sm" id="btn-att-toggle-code">ক্লাস পিন থাকলে দিন</button>
         </div>
+        <small class="brand-subtitle" id="class-att-policy-hint"></small>
         <small class="brand-subtitle" id="class-att-detail"></small>
       </article>
 

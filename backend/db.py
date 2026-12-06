@@ -500,6 +500,7 @@ def init_db() -> None:
             session_date TEXT NOT NULL,
             access_code TEXT NOT NULL,
             is_active INTEGER NOT NULL DEFAULT 1,
+            expires_at TEXT DEFAULT '',
             created_by INTEGER NOT NULL,
             created_at TEXT NOT NULL
         );
@@ -514,8 +515,27 @@ def init_db() -> None:
             verified_code TEXT DEFAULT '',
             ip_address TEXT DEFAULT '',
             user_agent TEXT DEFAULT '',
+            device_id TEXT DEFAULT '',
+            check_in_lat REAL DEFAULT NULL,
+            check_in_lng REAL DEFAULT NULL,
+            check_in_distance_m REAL DEFAULT NULL,
+            check_out_lat REAL DEFAULT NULL,
+            check_out_lng REAL DEFAULT NULL,
+            check_out_distance_m REAL DEFAULT NULL,
             UNIQUE(user_id, session_date),
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS attendance_policies (
+            batch_id INTEGER PRIMARY KEY,
+            require_active_session INTEGER NOT NULL DEFAULT 0,
+            require_device_lock INTEGER NOT NULL DEFAULT 1,
+            center_lat REAL DEFAULT NULL,
+            center_lng REAL DEFAULT NULL,
+            radius_m INTEGER NOT NULL DEFAULT 150,
+            allowed_ip TEXT DEFAULT '',
+            updated_by INTEGER DEFAULT NULL,
+            updated_at TEXT NOT NULL DEFAULT ''
         );
         """
     )
@@ -531,6 +551,23 @@ def init_db() -> None:
         cur.execute("ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'")
     if "avatar_url" not in user_cols:
         cur.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''")
+    if "bound_device_id" not in user_cols:
+        cur.execute("ALTER TABLE users ADD COLUMN bound_device_id TEXT DEFAULT ''")
+    sess_cols = {r[1] for r in cur.execute("PRAGMA table_info(class_sessions)").fetchall()}
+    if "expires_at" not in sess_cols:
+        cur.execute("ALTER TABLE class_sessions ADD COLUMN expires_at TEXT DEFAULT ''")
+    att_cols = {r[1] for r in cur.execute("PRAGMA table_info(class_attendance)").fetchall()}
+    for col_name, col_def in [
+        ("device_id", "TEXT DEFAULT ''"),
+        ("check_in_lat", "REAL DEFAULT NULL"),
+        ("check_in_lng", "REAL DEFAULT NULL"),
+        ("check_in_distance_m", "REAL DEFAULT NULL"),
+        ("check_out_lat", "REAL DEFAULT NULL"),
+        ("check_out_lng", "REAL DEFAULT NULL"),
+        ("check_out_distance_m", "REAL DEFAULT NULL"),
+    ]:
+        if col_name not in att_cols:
+            cur.execute(f"ALTER TABLE class_attendance ADD COLUMN {col_name} {col_def}")
     prayer_cols = {r[1] for r in cur.execute("PRAGMA table_info(prayer_logs)").fetchall()}
     if "locked" not in prayer_cols:
         cur.execute("ALTER TABLE prayer_logs ADD COLUMN locked INTEGER NOT NULL DEFAULT 1")

@@ -164,20 +164,73 @@
           <span class="pill gold" id="adm-att-active-code-pill">কোনো সক্রিয় কোড নেই</span>
         </div>
         <form id="att-session-form" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
-          <div class="field" style="min-width:170px; flex:1;">
+          <div class="field" style="min-width:160px; flex:1;">
             <label for="att-batch" id="lbl-att-batch">ব্যাচ</label>
             <select class="select" id="att-batch"></select>
           </div>
-          <div class="field" style="min-width:150px;">
+          <div class="field" style="min-width:140px;">
             <label for="att-date" id="lbl-att-date">তারিখ</label>
             <input class="input" id="att-date" type="date" />
           </div>
-          <div class="field" style="min-width:150px;">
-            <label for="att-custom-code" id="lbl-att-code">ক্লাস কোড (খালি রাখলে অটো)</label>
+          <div class="field" style="min-width:140px;">
+            <label for="att-custom-code" id="lbl-att-code">ক্লাস পিন / কোড (খালি রাখলে অটো)</label>
             <input class="input" id="att-custom-code" type="text" maxlength="10" placeholder="যেমন: 4821" />
           </div>
-          <button type="submit" class="btn btn-primary" id="btn-start-att-session">কোড চালু / পরিবর্তন করুন</button>
-          <button type="button" class="btn btn-sm" id="btn-auto-att-mode">অটো হাজিরা (কোড বন্ধ)</button>
+          <div class="field" style="min-width:150px;">
+            <label for="att-duration-min" id="lbl-att-duration">পিনের মেয়াদ (সময়সীমা)</label>
+            <select class="select" id="att-duration-min">
+              <option value="10">১০ মিনিট (ক্লাসে ঢোকার সময়)</option>
+              <option value="15">১৫ মিনিট</option>
+              <option value="30">৩০ মিনিট</option>
+              <option value="60">৬০ মিনিট (১ ঘণ্টা)</option>
+              <option value="120">১২০ মিনিট (২ ঘণ্টা)</option>
+              <option value="0">সীমাহীন (বন্ধ না করা পর্যন্ত)</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" id="btn-start-att-session">পিন চালু / পরিবর্তন করুন</button>
+          <button type="button" class="btn btn-sm" id="btn-close-att-session" style="border-color:var(--status-danger); color:var(--status-danger);">🔒 সেশন বন্ধ করুন</button>
+          <button type="button" class="btn btn-sm" id="btn-auto-att-mode">অটো হাজিরা (উন্মুক্ত)</button>
+        </form>
+        <form id="att-policy-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <strong id="lbl-att-policy-title">ক্লাসরুম লোকেশন ও ডিভাইস নিয়ন্ত্রণ (বাইরে থেকে হাজিরা বন্ধ)</strong>
+            <span class="pill" id="adm-att-policy-badge">ডিভাইস লক চালু</span>
+          </div>
+          <div style="display:flex; gap:16px; flex-wrap:wrap;">
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="att-policy-strict" />
+              <span id="lbl-att-policy-strict">সক্রিয় সেশন/পিন ছাড়া হাজিরা বন্ধ (Strict Mode)</span>
+            </label>
+            <label style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="att-policy-device" checked />
+              <span id="lbl-att-policy-device">ডিভাইস লক (১টি ডিভাইস = ১ জন শিক্ষার্থী)</span>
+            </label>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="att-policy-lat" id="lbl-att-policy-lat">ক্লাসরুম Latitude (ঐচ্ছিক)</label>
+              <input class="input" id="att-policy-lat" type="number" step="any" placeholder="যেমন: 23.8103" />
+            </div>
+            <div class="field">
+              <label for="att-policy-lng" id="lbl-att-policy-lng">ক্লাসরুম Longitude (ঐচ্ছিক)</label>
+              <input class="input" id="att-policy-lng" type="number" step="any" placeholder="যেমন: 90.4125" />
+            </div>
+            <div class="field">
+              <label for="att-policy-radius" id="lbl-att-policy-radius">সীমানা / ব্যাসার্ধ (মিটার: ২০–৫০০০)</label>
+              <input class="input" id="att-policy-radius" type="number" min="20" max="5000" value="50" />
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end;">
+            <div class="field" style="flex:1; min-width:200px;">
+              <label for="att-policy-ip" id="lbl-att-policy-ip">অনুমোদিত ক্লাসরুম ওয়াই-ফাই / IP (ঐচ্ছিক, কমা দিয়ে একাধিক)</label>
+              <input class="input" id="att-policy-ip" type="text" placeholder="যেমন: 103.45.12.8" />
+            </div>
+            <button type="button" class="btn btn-sm" id="btn-att-use-my-gps">📍 বর্তমান লোকেশন নিন</button>
+            <button type="button" class="btn btn-sm" id="btn-att-clear-gps">✕ লোকেশন মুছুন</button>
+            <button type="button" class="btn btn-sm" id="btn-att-use-my-ip">🌐 বর্তমান IP বসান</button>
+            <button type="submit" class="btn btn-gold btn-sm" id="btn-save-att-policy">নিয়ন্ত্রণ সেভ করুন</button>
+          </div>
+          <small class="brand-subtitle" id="lbl-att-policy-hint">টিপস: শিক্ষার্থীরা ১০০–২০০ মিটার দূরে থাকলে GPS সীমানা ৩০–৫০ মিটার রাখুন এবং প্রতি ক্লাসে ১০ মিনিটের নতুন পিন দিন।</small>
         </form>
         <div class="table-wrap" id="admin-attendance-table"></div>
       </section>
@@ -312,6 +365,7 @@
             <h2 style="margin:0; font-size:1.15rem;" id="inspector-title"></h2>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm" id="btn-adm-reset-device">📱 ডিভাইস রিসেট</button>
             <button type="button" class="btn btn-sm" id="btn-adm-reset-data" style="border-color:var(--accent-gold); color:var(--accent-gold);">ডেটা রিসেট করুন</button>
             <button type="button" class="btn btn-sm" id="btn-adm-delete-student" style="border-color:var(--status-danger); color:var(--status-danger);">শিক্ষার্থী মুছুন</button>
             <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>

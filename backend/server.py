@@ -2,6 +2,7 @@ import base64
 import csv
 import io
 import json
+import math
 import mimetypes
 import os
 import re
@@ -33,6 +34,178 @@ VALID_PRAYER_STATUSES = ("jamaah_takbir", "jamaah_late", "alone", "alone_ontime"
 BN_DIGIT_TRANS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 ZAKAT_NISAB_CACHE = {"ts": 0.0, "data": None}
 TROY_OUNCE_GRAMS = 31.1034768
+
+
+def add_minutes_bd_iso(minutes: int) -> str:
+    return (datetime.now(BD_TZ) + timedelta(minutes=minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def haversine_meters(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6371000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def ip_matches_allowed(client_ip: str, allowed_raw: str) -> bool:
+    clean = (client_ip or "").strip()
+    rules = [s.strip() for s in (allowed_raw or "").split(",") if s.strip()]
+    if not rules:
+        return True
+    if not clean:
+        return False
+    return any(clean.startswith(r) if r.endswith(".") else clean == r for r in rules)
+
+
+def resolve_attendance_policy(conn, batch_id: int) -> dict:
+    row = conn.execute(
+        """
+        SELECT * FROM attendance_policies
+        WHERE batch_id IN (?, 0)
+        ORDER BY CASE WHEN batch_id = ? THEN 0 ELSE 1 END
+        LIMIT 1
+        """,
+        (batch_id, batch_id),
+    ).fetchone()
+    if row:
+        return dict(row)
+    return {
+        "batch_id": 0,
+        "require_active_session": 0,
+        "require_device_lock": 1,
+        "center_lat": None,
+        "center_lng": None,
+        "radius_m": 150,
+        "allowed_ip": "",
+    }
+
+
+def get_active_class_session(conn, today: str, batch_id: int, now_iso: str):
+    rows = conn.execute(
+        """
+        SELECT * FROM class_sessions
+        WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+        ORDER BY id DESC LIMIT 5
+        """,
+        (today, batch_id),
+    ).fetchall()
+    for s in rows:
+        exp = s["expires_at"] or ""
+        if not exp or exp >= now_iso:
+            return s
+    return None
+
+
+def verify_attendance_restrictions(conn, user, policy, sess, code, action, data, client_ip, today, existing_att=None):
+    if sess:
+        if not code:
+            return (400, {"error": "Class access code required", "error_bn": "ক্লাসরুম হাজিরা পিন / কোড লিখুন।"}), None
+        if sess["access_code"].upper() != code:
+            return (
+                403,
+                {
+                    "error": "Invalid or expired classroom code",
+                    "error_bn": "ক্লাসরুম হাজিরা পিন সঠিক নয় অথবা সময় শেষ হয়ে গেছে।",
+                },
+            ), None
+    elif int(policy.get("require_active_session") or 0) == 1:
+        return (
+            403,
+            {
+                "error": "No active classroom session",
+                "error_bn": "এই মুহূর্তে কোনো সক্রিয় ক্লাস সেশন বা পিন চালু নেই।",
+            },
+        ), None
+
+    lat = None
+    lng = None
+    distance_m = None
+    if data.get("lat") is not None and data.get("lng") is not None:
+        try:
+            plat = float(data["lat"])
+            plng = float(data["lng"])
+            if math.isfinite(plat) and math.isfinite(plng) and -90 <= plat <= 90 and -180 <= plng <= 180:
+                lat = plat
+                lng = plng
+        except (TypeError, ValueError):
+            pass
+
+    if policy.get("center_lat") is not None and policy.get("center_lng") is not None:
+        if lat is None or lng is None:
+            return (
+                403,
+                {
+                    "error": "GPS location required for classroom attendance",
+                    "error_bn": "ক্লাসরুমের অবস্থান যাচাই করতে ডিভাইসের Location (GPS) চালু করে অনুমতি দিন।",
+                },
+            ), None
+        distance_m = round(haversine_meters(lat, lng, float(policy["center_lat"]), float(policy["center_lng"])))
+        max_r = max(20, int(policy.get("radius_m") or 150))
+        if distance_m > max_r:
+            return (
+                403,
+                {
+                    "error": f"Outside authorized classroom zone ({distance_m}m away, max {max_r}m)",
+                    "error_bn": f"আপনি ক্লাসরুমের অনুমোদিত সীমানার বাইরে আছেন ({distance_m} মিটার দূরে; অনুমোদিত {max_r} মিটার)।",
+                },
+            ), None
+
+    if policy.get("allowed_ip") and not ip_matches_allowed(client_ip, policy["allowed_ip"]):
+        return (
+            403,
+            {
+                "error": "Attendance allowed only from authorized classroom network",
+                "error_bn": "শুধুমাত্র অনুমোদিত ক্লাসরুম ওয়াই-ফাই / নেটওয়ার্ক থেকে হাজিরা দেওয়া যাবে।",
+            },
+        ), None
+
+    device_id = as_str(data.get("device_id"))[:120]
+    if int(policy.get("require_device_lock") if policy.get("require_device_lock") is not None else 1) == 1:
+        if int(policy.get("require_active_session") or 0) == 1 and not device_id:
+            return (
+                400,
+                {
+                    "error": "Device identifier required",
+                    "error_bn": "ডিভাইস শনাক্ত করা যায়নি; পেজ রিফ্রেশ করে আবার চেষ্টা করুন।",
+                },
+            ), None
+        if device_id:
+            bound_dev = user["bound_device_id"] if "bound_device_id" in user.keys() else ""
+            if int(policy.get("require_active_session") or 0) == 1 and bound_dev and bound_dev != device_id:
+                return (
+                    403,
+                    {
+                        "error": "Account bound to another authorized device",
+                        "error_bn": "আপনার অ্যাকাউন্টটি অন্য একটি অনুমোদিত ডিভাইসে যুক্ত। ডিভাইস বদলালে অ্যাডমিনের মাধ্যমে রিসেট করান।",
+                    },
+                ), None
+            if action == "check-in":
+                used_other = conn.execute(
+                    "SELECT id FROM class_attendance WHERE session_date = ? AND device_id = ? AND user_id != ? LIMIT 1",
+                    (today, device_id, user["id"]),
+                ).fetchone()
+                if used_other:
+                    return (
+                        403,
+                        {
+                            "error": "This device already logged attendance for another student today",
+                            "error_bn": "এই ডিভাইস থেকে আজ ইতিমধ্যে অন্য একজনের হাজিরা রেকর্ড হয়েছে; নিজস্ব ডিভাইস ব্যবহার করুন।",
+                        },
+                    ), None
+            elif action == "check-out" and existing_att is not None:
+                prev_dev = existing_att["device_id"] if "device_id" in existing_att.keys() else ""
+                if prev_dev and prev_dev != device_id:
+                    return (
+                        403,
+                        {
+                            "error": "Check-Out must be submitted from the same device used for Check-In",
+                            "error_bn": "যে ডিভাইস দিয়ে প্রবেশ (Check-In) করেছেন, সেই একই ডিভাইস দিয়ে প্রস্থান (Check-Out) করতে হবে।",
+                        },
+                    ), None
+
+    return None, {"device_id": device_id, "lat": lat, "lng": lng, "distance_m": distance_m}
 
 
 class BadRequestError(ValueError):
@@ -552,14 +725,9 @@ class AppHandler(BaseHTTPRequestHandler):
                 if not user:
                     return
                 today = today_bd_str()
-                sess = conn.execute(
-                    """
-                    SELECT id, batch_id, session_date FROM class_sessions
-                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    (today, user["batch_id"]),
-                ).fetchone()
+                now = now_bd_iso()
+                sess = get_active_class_session(conn, today, user["batch_id"], now)
+                policy = resolve_attendance_policy(conn, user["batch_id"])
                 att = conn.execute(
                     "SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?",
                     (user["id"], today),
@@ -569,6 +737,14 @@ class AppHandler(BaseHTTPRequestHandler):
                     {
                         "today": today,
                         "active_session_exists": bool(sess),
+                        "session_expires_at": (sess["expires_at"] or "") if sess else "",
+                        "policy": {
+                            "require_active_session": int(policy.get("require_active_session") or 0) == 1,
+                            "require_device_lock": int(policy.get("require_device_lock") if policy.get("require_device_lock") is not None else 1) == 1,
+                            "location_required": policy.get("center_lat") is not None and policy.get("center_lng") is not None,
+                            "radius_m": int(policy.get("radius_m") or 150),
+                            "ip_required": bool(policy.get("allowed_ip")),
+                        },
                         "attendance": dict(att) if att else None,
                     },
                 )
@@ -1013,6 +1189,8 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 target_date = as_str(qs.get("date", [today_bd_str()])[0]) or today_bd_str()
                 batch_raw = qs.get("batch_id", ["all"])[0]
+                batch_id_num = parse_int(batch_raw, field_name="batch_id") if (batch_raw and batch_raw != "all") else 0
+                now = now_bd_iso()
                 sessions = [
                     dict(r)
                     for r in conn.execute(
@@ -1020,14 +1198,14 @@ class AppHandler(BaseHTTPRequestHandler):
                         SELECT s.*, b.name AS batch_name
                         FROM class_sessions s
                         LEFT JOIN batches b ON b.id = s.batch_id
-                        WHERE s.session_date = ? AND s.is_active = 1
+                        WHERE s.session_date = ? AND s.is_active = 1 AND (s.expires_at = '' OR s.expires_at IS NULL OR s.expires_at >= ?)
                         ORDER BY s.id DESC
                         """,
-                        (target_date,),
+                        (target_date, now),
                     ).fetchall()
                 ]
                 att_sql = """
-                    SELECT a.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name
+                    SELECT a.*, u.name AS student_name, u.roll AS student_roll, u.bound_device_id, b.name AS batch_name
                     FROM class_attendance a
                     JOIN users u ON u.id = a.user_id
                     JOIN batches b ON b.id = a.batch_id
@@ -1036,10 +1214,21 @@ class AppHandler(BaseHTTPRequestHandler):
                 att_params = [target_date]
                 if batch_raw and batch_raw != "all":
                     att_sql += " AND a.batch_id = ?"
-                    att_params.append(parse_int(batch_raw, field_name="batch_id"))
+                    att_params.append(batch_id_num)
                 att_sql += " ORDER BY a.check_in_at DESC"
                 rows = [dict(r) for r in conn.execute(att_sql, att_params).fetchall()]
-                self.send_json(200, {"date": target_date, "sessions": sessions, "attendance": rows})
+                admin_ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
+                policy = resolve_attendance_policy(conn, batch_id_num)
+                self.send_json(
+                    200,
+                    {
+                        "date": target_date,
+                        "admin_ip": admin_ip,
+                        "policy": policy,
+                        "sessions": sessions,
+                        "attendance": rows,
+                    },
+                )
                 return
 
             if path == "/api/admin/students":
@@ -1725,41 +1914,45 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 code = as_str(data.get("access_code")).upper()
                 today = today_bd_str()
-                sess = conn.execute(
-                    """
-                    SELECT * FROM class_sessions
-                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    (today, user["batch_id"]),
-                ).fetchone()
-                if sess:
-                    if not code:
-                        self.send_json(400, {"error": "Class access code required", "error_bn": "ক্লাসরুম হাজিরা কোড লিখুন।"})
-                        return
-                    if sess["access_code"].upper() != code:
-                        self.send_json(
-                            403,
-                            {
-                                "error": "Invalid or inactive classroom code",
-                                "error_bn": "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
-                            },
-                        )
-                        return
-                verified_code = code if sess else (code or "AUTO")
                 now = now_bd_iso()
-                client_ip = self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")
+                client_ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
+                sess = get_active_class_session(conn, today, user["batch_id"], now)
+                policy = resolve_attendance_policy(conn, user["batch_id"])
+                err, meta = verify_attendance_restrictions(conn, user, policy, sess, code, "check-in", data, client_ip, today)
+                if err:
+                    self.send_json(err[0], err[1])
+                    return
+                verified_code = code if sess else (code or "AUTO")
                 ua = (self.headers.get("User-Agent") or "")[:180]
                 conn.execute(
                     """
-                    INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent, device_id, check_in_lat, check_in_lng, check_in_distance_m)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, session_date) DO UPDATE SET
                         verified_code = excluded.verified_code,
-                        ip_address = excluded.ip_address
+                        ip_address = excluded.ip_address,
+                        device_id = CASE WHEN excluded.device_id != '' THEN excluded.device_id ELSE class_attendance.device_id END,
+                        check_in_lat = COALESCE(excluded.check_in_lat, class_attendance.check_in_lat),
+                        check_in_lng = COALESCE(excluded.check_in_lng, class_attendance.check_in_lng),
+                        check_in_distance_m = COALESCE(excluded.check_in_distance_m, class_attendance.check_in_distance_m)
                     """,
-                    (user["id"], user["batch_id"], today, now, verified_code, client_ip, ua),
+                    (
+                        user["id"],
+                        user["batch_id"],
+                        today,
+                        now,
+                        verified_code,
+                        client_ip,
+                        ua,
+                        meta["device_id"],
+                        meta["lat"],
+                        meta["lng"],
+                        meta["distance_m"],
+                    ),
                 )
+                bound_dev = user["bound_device_id"] if "bound_device_id" in user.keys() else ""
+                if int(policy.get("require_device_lock") or 1) == 1 and int(policy.get("require_active_session") or 0) == 1 and meta["device_id"] and not bound_dev:
+                    conn.execute("UPDATE users SET bound_device_id = ? WHERE id = ?", (meta["device_id"], user["id"]))
                 conn.commit()
                 att = conn.execute("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?", (user["id"], today)).fetchone()
                 self.send_json(200, {"ok": True, "attendance": dict(att)})
@@ -1771,29 +1964,36 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 code = as_str(data.get("access_code")).upper()
                 today = today_bd_str()
+                now = now_bd_iso()
+                client_ip = (self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")).split(",")[0].strip()
                 att = conn.execute("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?", (user["id"], today)).fetchone()
                 if not att:
                     self.send_json(400, {"error": "Check-in required first", "error_bn": "আগে ক্লাসে প্রবেশ (Check-In) রেকর্ড করুন।"})
                     return
-                sess = conn.execute(
-                    """
-                    SELECT * FROM class_sessions
-                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
-                    ORDER BY id DESC LIMIT 1
-                    """,
-                    (today, user["batch_id"]),
-                ).fetchone()
-                if sess and (not code or sess["access_code"].upper() != code):
-                    self.send_json(
-                        403,
-                        {
-                            "error": "Active classroom code required for Check-Out",
-                            "error_bn": "ক্লাস শেষে প্রস্থানের জন্য বর্তমান ক্লাসরুম কোড দিন।",
-                        },
-                    )
+                sess = get_active_class_session(conn, today, user["batch_id"], now)
+                policy = resolve_attendance_policy(conn, user["batch_id"])
+                err, meta = verify_attendance_restrictions(conn, user, policy, sess, code, "check-out", data, client_ip, today, att)
+                if err:
+                    self.send_json(err[0], err[1])
                     return
-                now = now_bd_iso()
-                conn.execute("UPDATE class_attendance SET check_out_at = ?, verified_code = ? WHERE id = ?", (now, f"{att['verified_code']}->{code or att['verified_code']}", att["id"]))
+                conn.execute(
+                    """
+                    UPDATE class_attendance
+                    SET check_out_at = ?, verified_code = ?,
+                        check_out_lat = COALESCE(?, check_out_lat),
+                        check_out_lng = COALESCE(?, check_out_lng),
+                        check_out_distance_m = COALESCE(?, check_out_distance_m)
+                    WHERE id = ?
+                    """,
+                    (
+                        now,
+                        f"{att['verified_code']}->{code or att['verified_code']}",
+                        meta["lat"],
+                        meta["lng"],
+                        meta["distance_m"],
+                        att["id"],
+                    ),
+                )
                 conn.commit()
                 updated = conn.execute("SELECT * FROM class_attendance WHERE id = ?", (att["id"],)).fetchone()
                 self.send_json(200, {"ok": True, "attendance": dict(updated)})
@@ -1812,18 +2012,91 @@ class AppHandler(BaseHTTPRequestHandler):
                     conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL", (session_date,))
                 else:
                     conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id = ?", (session_date, batch_id))
+                policy_batch_id = batch_id if batch_id is not None else 0
+                now = now_bd_iso()
                 if mode == "auto":
+                    conn.execute(
+                        """
+                        INSERT INTO attendance_policies (batch_id, require_active_session, updated_by, updated_at)
+                        VALUES (?, 0, ?, ?)
+                        ON CONFLICT(batch_id) DO UPDATE SET require_active_session = 0, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+                        """,
+                        (policy_batch_id, admin["id"], now),
+                    )
                     conn.commit()
                     self.send_json(200, {"ok": True, "mode": "auto", "batch_id": batch_id, "session_date": session_date})
                     return
+                if mode in ("close", "closed"):
+                    conn.execute(
+                        """
+                        INSERT INTO attendance_policies (batch_id, require_active_session, updated_by, updated_at)
+                        VALUES (?, 1, ?, ?)
+                        ON CONFLICT(batch_id) DO UPDATE SET require_active_session = 1, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+                        """,
+                        (policy_batch_id, admin["id"], now),
+                    )
+                    conn.commit()
+                    self.send_json(200, {"ok": True, "mode": "closed", "batch_id": batch_id, "session_date": session_date})
+                    return
+                dur_raw = data.get("duration_minutes")
+                duration_minutes = max(0, min(720, parse_int(dur_raw, default=0, field_name="duration_minutes"))) if (dur_raw is not None and as_str(dur_raw) != "") else 0
+                expires_at = add_minutes_bd_iso(duration_minutes) if duration_minutes > 0 else ""
                 access_code = as_str(data.get("access_code")).upper() or f"{secrets.randbelow(9000) + 1000}"
-                now = now_bd_iso()
                 cur = conn.execute(
-                    "INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
-                    (batch_id, session_date, access_code, admin["id"], now),
+                    "INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, expires_at, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)",
+                    (batch_id, session_date, access_code, expires_at, admin["id"], now),
                 )
                 conn.commit()
-                self.send_json(201, {"id": cur.lastrowid, "batch_id": batch_id, "session_date": session_date, "access_code": access_code})
+                self.send_json(201, {"id": cur.lastrowid, "batch_id": batch_id, "session_date": session_date, "access_code": access_code, "expires_at": expires_at})
+                return
+
+            if path == "/api/admin/attendance/policy":
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                raw_bid = data.get("batch_id")
+                batch_raw = "" if raw_bid is None else as_str(raw_bid)
+                policy_batch_id = parse_int(batch_raw, field_name="batch_id") if (batch_raw and batch_raw not in ("all", "0")) else 0
+                require_active = 1 if data.get("require_active_session") else 0
+                require_device = 0 if (data.get("require_device_lock") is False or data.get("require_device_lock") == 0) else 1
+                raw_lat = data.get("center_lat")
+                raw_lng = data.get("center_lng")
+                center_lat = None
+                center_lng = None
+                if raw_lat is not None and as_str(raw_lat) != "" and raw_lng is not None and as_str(raw_lng) != "":
+                    try:
+                        lat_n = float(raw_lat)
+                        lng_n = float(raw_lng)
+                    except (TypeError, ValueError):
+                        self.send_json(400, {"error": "Invalid GPS coordinates", "error_bn": "সঠিক GPS Latitude এবং Longitude দিন।"})
+                        return
+                    if not math.isfinite(lat_n) or not math.isfinite(lng_n) or lat_n < -90 or lat_n > 90 or lng_n < -180 or lng_n > 180:
+                        self.send_json(400, {"error": "Invalid GPS coordinates", "error_bn": "সঠিক GPS Latitude এবং Longitude দিন।"})
+                        return
+                    center_lat = lat_n
+                    center_lng = lng_n
+                rad_raw = data.get("radius_m")
+                radius_m = max(20, min(5000, parse_int(rad_raw, default=150, field_name="radius_m"))) if (rad_raw is not None and as_str(rad_raw) != "") else 150
+                allowed_ip = as_str(data.get("allowed_ip"))[:250]
+                now = now_bd_iso()
+                conn.execute(
+                    """
+                    INSERT INTO attendance_policies (batch_id, require_active_session, require_device_lock, center_lat, center_lng, radius_m, allowed_ip, updated_by, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(batch_id) DO UPDATE SET
+                        require_active_session = excluded.require_active_session,
+                        require_device_lock = excluded.require_device_lock,
+                        center_lat = excluded.center_lat,
+                        center_lng = excluded.center_lng,
+                        radius_m = excluded.radius_m,
+                        allowed_ip = excluded.allowed_ip,
+                        updated_by = excluded.updated_by,
+                        updated_at = excluded.updated_at
+                    """,
+                    (policy_batch_id, require_active, require_device, center_lat, center_lng, radius_m, allowed_ip, admin["id"], now),
+                )
+                conn.commit()
+                self.send_json(200, {"ok": True, "policy": resolve_attendance_policy(conn, policy_batch_id)})
                 return
 
             if path.startswith("/api/admin/batches/") and path.endswith("/settings"):
@@ -2430,6 +2703,21 @@ class AppHandler(BaseHTTPRequestHandler):
                     ("class_attendance", "user_id"),
                 ):
                     conn.execute(f"DELETE FROM {tbl} WHERE {col} = ?", (sid,))
+                conn.execute("UPDATE users SET bound_device_id = '' WHERE id = ?", (sid,))
+                conn.commit()
+                self.send_json(200, {"ok": True})
+                return
+
+            if path.startswith("/api/admin/students/") and path.endswith("/reset-device"):
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                sid = parse_int(parts[3], field_name="student_id")
+                cur = conn.execute("UPDATE users SET bound_device_id = '' WHERE id = ?", (sid,))
+                if cur.rowcount == 0:
+                    self.send_json(404, {"error": "Student not found"})
+                    return
                 conn.commit()
                 self.send_json(200, {"ok": True})
                 return

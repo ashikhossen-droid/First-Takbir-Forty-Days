@@ -287,6 +287,21 @@
     $("adm-p-desc").placeholder = bn ? "অ্যাডমিন কর্তৃক সংশোধিত..." : "Corrected by admin...";
     $("lbl-adm-p-dua").textContent = bn ? "সালাতের পরের দোয়া" : "Post-Salah Dua";
     $("lbl-adm-p-kalima").textContent = bn ? "তাসবিহ / কালেমা" : "Tasbih / Kalima";
+    if ($("btn-adm-reset-device")) $("btn-adm-reset-device").textContent = bn ? "📱 ডিভাইস রিসেট" : "📱 Reset Device";
+    if ($("lbl-att-policy-title")) $("lbl-att-policy-title").textContent = bn ? "ক্লাসরুম লোকেশন ও ডিভাইস নিয়ন্ত্রণ (বাইরে থেকে হাজিরা বন্ধ)" : "Classroom Location & Device Restrictions";
+    if ($("lbl-att-policy-strict")) $("lbl-att-policy-strict").textContent = bn ? "সক্রিয় সেশন/পিন ছাড়া হাজিরা বন্ধ (Strict Mode)" : "Require active session/PIN (block outside check-ins)";
+    if ($("lbl-att-policy-device")) $("lbl-att-policy-device").textContent = bn ? "ডিভাইস লক (১টি ডিভাইস = ১ জন শিক্ষার্থী)" : "Device Lock (1 device per student)";
+    if ($("lbl-att-policy-lat")) $("lbl-att-policy-lat").textContent = bn ? "ক্লাসরুম Latitude (ঐচ্ছিক)" : "Classroom Latitude (optional)";
+    if ($("lbl-att-policy-lng")) $("lbl-att-policy-lng").textContent = bn ? "ক্লাসরুম Longitude (ঐচ্ছিক)" : "Classroom Longitude (optional)";
+    if ($("lbl-att-policy-radius")) $("lbl-att-policy-radius").textContent = bn ? "সীমানা / ব্যাসার্ধ (মিটার: ২০–৫০০০)" : "Geofence Radius (meters: 20–5000)";
+    if ($("lbl-att-policy-ip")) $("lbl-att-policy-ip").textContent = bn ? "অনুমোদিত ক্লাসরুম ওয়াই-ফাই / IP (ঐচ্ছিক)" : "Allowed Classroom Wi-Fi / IP (optional)";
+    if ($("btn-att-use-my-gps")) $("btn-att-use-my-gps").textContent = bn ? "📍 বর্তমান লোকেশন নিন" : "📍 Use Current GPS";
+    if ($("btn-att-clear-gps")) $("btn-att-clear-gps").textContent = bn ? "✕ লোকেশন মুছুন" : "✕ Clear GPS";
+    if ($("btn-att-use-my-ip")) $("btn-att-use-my-ip").textContent = bn ? "🌐 বর্তমান IP বসান" : "🌐 Use Current IP";
+    if ($("btn-save-att-policy")) $("btn-save-att-policy").textContent = bn ? "নিয়ন্ত্রণ সেভ করুন" : "Save Restrictions";
+    if ($("btn-close-att-session")) $("btn-close-att-session").textContent = bn ? "🔒 সেশন বন্ধ করুন" : "🔒 Close Session";
+    if ($("lbl-att-duration")) $("lbl-att-duration").textContent = bn ? "পিনের মেয়াদ (সময়সীমা)" : "PIN Expiry";
+    if ($("lbl-att-policy-hint")) $("lbl-att-policy-hint").textContent = bn ? "টিপস: শিক্ষার্থীরা ১০০–২০০ মিটার দূরে থাকলে GPS সীমানা ৩০–৫০ মিটার রাখুন এবং প্রতি ক্লাসে ১০ মিনিটের নতুন পিন দিন।" : "Tip: If dorms are 100–200m away, set GPS radius to 30–50m and use a 10-min rotating PIN.";
     $("btn-adm-save-prayer").textContent = bn ? "সালাত সংরক্ষণ / সংশোধন করুন" : "Save / Override Prayer";
     $("lbl-inspector-cl-h").textContent = bn ? "৪ মাসের দৈনিক আমল (২৫টি চেকলিস্ট)" : "4-Month Daily Deeds (All 25 Checklist)";
     $("lbl-inspector-extras-h").textContent = bn ? "দৈনিক রোজা, কুরআন ও জার্নাল" : "Daily Fasting, Qur'an & Journal";
@@ -960,12 +975,34 @@
   function renderAdminAttendance() {
     const bn = state.lang === "bn";
     const data = state.attendanceData || { sessions: [], attendance: [] };
+    const pol = data.policy || {};
+    const editingPolicy = $("att-policy-form") && $("att-policy-form").contains(document.activeElement);
+    if (!editingPolicy) {
+      if ($("att-policy-strict")) $("att-policy-strict").checked = Number(pol.require_active_session || 0) === 1;
+      if ($("att-policy-device")) $("att-policy-device").checked = pol.require_device_lock === undefined ? true : Number(pol.require_device_lock) === 1;
+      if ($("att-policy-lat")) $("att-policy-lat").value = pol.center_lat !== null && pol.center_lat !== undefined ? pol.center_lat : "";
+      if ($("att-policy-lng")) $("att-policy-lng").value = pol.center_lng !== null && pol.center_lng !== undefined ? pol.center_lng : "";
+      if ($("att-policy-radius")) $("att-policy-radius").value = pol.radius_m || 50;
+      if ($("att-policy-ip")) $("att-policy-ip").value = pol.allowed_ip || "";
+    }
+    if ($("adm-att-policy-badge")) {
+      const locks = [];
+      if (Number(pol.require_active_session || 0) === 1) locks.push(bn ? "Strict সেশন" : "Strict Session");
+      if (pol.require_device_lock === undefined || Number(pol.require_device_lock) === 1) locks.push(bn ? "ডিভাইস লক" : "Device Lock");
+      if (pol.center_lat !== null && pol.center_lat !== undefined) locks.push(`GPS ${pol.radius_m || 50}m`);
+      if (pol.allowed_ip) locks.push("IP");
+      $("adm-att-policy-badge").textContent = locks.length ? locks.join(" • ") : (bn ? "উন্মুক্ত" : "Open");
+    }
     if ($("adm-att-active-code-pill")) {
       if (data.sessions && data.sessions.length) {
         const s0 = data.sessions[0];
         const bLabel = s0.batch_name || (bn ? "সব ব্যাচ" : "All");
-        $("adm-att-active-code-pill").textContent = `${bn ? "সক্রিয় কোড" : "Active Code"}: ${s0.access_code} (${bLabel})`;
+        const expText = s0.expires_at ? ` • ${bn ? "মেয়াদ" : "Exp"}: ${s0.expires_at.slice(11, 16)}` : "";
+        $("adm-att-active-code-pill").textContent = `${bn ? "সক্রিয় পিন" : "Active PIN"}: ${s0.access_code} (${bLabel})${expText}`;
         $("adm-att-active-code-pill").className = "pill success";
+      } else if (Number(pol.require_active_session || 0) === 1) {
+        $("adm-att-active-code-pill").textContent = bn ? "সেশন বন্ধ (Strict Mode: বাইরে থেকে হাজিরা বন্ধ)" : "Session Closed (Strict Mode)";
+        $("adm-att-active-code-pill").className = "pill warn";
       } else {
         $("adm-att-active-code-pill").textContent = bn ? "স্বয়ংক্রিয় হাজিরা চালু (কোড ছাড়াই Check-In)" : "Auto Attendance Active (1-Tap Check-In)";
         $("adm-att-active-code-pill").className = "pill gold";
@@ -984,17 +1021,21 @@
         return bn ? `${h} ঘঃ ${m} মিঃ` : `${h}h ${m}m`;
       };
       $("admin-attendance-table").innerHTML = rows.length
-        ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "প্রবেশ (Check-In)" : "Check-In"}</th><th>${bn ? "প্রস্থান (Check-Out)" : "Check-Out"}</th><th>${bn ? "সময়কাল" : "Duration"}</th><th>${bn ? "মোড ও IP" : "Mode & IP"}</th></tr></thead>
+        ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "প্রবেশ (Check-In)" : "Check-In"}</th><th>${bn ? "প্রস্থান (Check-Out)" : "Check-Out"}</th><th>${bn ? "সময়কাল" : "Duration"}</th><th>${bn ? "মোড, লোকেশন ও ডিভাইস" : "Mode, GPS & Device"}</th></tr></thead>
            <tbody>${rows
              .map(
-               (r) => `<tr>
+               (r) => {
+                 const distTxt = r.check_in_distance_m !== null && r.check_in_distance_m !== undefined ? ` • 📍${Math.round(Number(r.check_in_distance_m))}m` : "";
+                 const devTxt = r.device_id ? ` • 📱${escapeHtml(String(r.device_id).slice(0, 8))}` : "";
+                 return `<tr>
                  <td><strong>${escapeHtml(r.student_name)}</strong> (${escapeHtml(r.student_roll)})</td>
                  <td>${escapeHtml(r.batch_name)}</td>
                  <td><span class="pill success">${escapeHtml(r.check_in_at)}</span></td>
                  <td>${r.check_out_at ? `<span class="pill">${escapeHtml(r.check_out_at)}</span>` : `<span class="pill warn">${bn ? "ক্লাসে আছে" : "In Class"}</span>`}</td>
                  <td><strong>${calcDur(r.check_in_at, r.check_out_at)}</strong></td>
-                 <td><small>${escapeHtml(r.verified_code || "AUTO")} • ${escapeHtml(r.ip_address || "—")}</small></td>
-               </tr>`
+                 <td><small>${escapeHtml(r.verified_code || "AUTO")} • ${escapeHtml(r.ip_address || "—")}${distTxt}${devTxt}</small></td>
+               </tr>`;
+               }
              )
              .join("")}</tbody></table>`
         : `<p class="brand-subtitle">${bn ? "এই তারিখে এখনো কোনো হাজিরা রেকর্ড হয়নি। শিক্ষার্থীরা Check-In করলে সাথে সাথে এখানে প্রবেশ/প্রস্থান সময় দেখাবে।" : "No attendance logged for this date yet. Check-Ins appear here in real time."}</p>`;
@@ -1837,10 +1878,11 @@
               batch_id: $("att-batch").value,
               session_date: $("att-date").value || todayLocalStr(),
               access_code: $("att-custom-code").value.trim(),
+              duration_minutes: Number($("att-duration-min")?.value || 0),
             },
           });
           $("att-custom-code").value = "";
-          showToast(bn() ? `হাজিরা কোড চালু: ${res.access_code}` : `Attendance code active: ${res.access_code}`);
+          showToast(bn() ? `হাজিরা পিন চালু: ${res.access_code}` : `Attendance PIN active: ${res.access_code}`);
           await loadAdminAttendance();
         } catch (err) {
           showToast(err.message);
@@ -1848,6 +1890,24 @@
       });
       $("att-batch").addEventListener("change", loadAdminAttendance);
       $("att-date").addEventListener("change", loadAdminAttendance);
+      if ($("btn-close-att-session")) {
+        $("btn-close-att-session").addEventListener("click", async () => {
+          try {
+            await api("/api/admin/attendance/session", {
+              method: "POST",
+              body: {
+                batch_id: $("att-batch").value,
+                session_date: $("att-date").value || todayLocalStr(),
+                mode: "close",
+              },
+            });
+            showToast(bn() ? "ক্লাস সেশন বন্ধ করা হয়েছে (বাইরে থেকে Check-In বন্ধ)" : "Session closed (Strict Mode enabled)");
+            await loadAdminAttendance();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
       if ($("btn-auto-att-mode")) {
         $("btn-auto-att-mode").addEventListener("click", async () => {
           try {
@@ -1866,6 +1926,81 @@
           }
         });
       }
+    }
+
+    if ($("btn-att-use-my-gps")) {
+      $("btn-att-use-my-gps").addEventListener("click", () => {
+        if (!navigator.geolocation) {
+          showToast(bn() ? "এই ব্রাউজারে GPS সমর্থিত নয়" : "Geolocation not supported");
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            if ($("att-policy-lat")) $("att-policy-lat").value = pos.coords.latitude.toFixed(6);
+            if ($("att-policy-lng")) $("att-policy-lng").value = pos.coords.longitude.toFixed(6);
+            showToast(bn() ? "বর্তমান ক্লাসরুম লোকেশন নেওয়া হয়েছে; এখন 'নিয়ন্ত্রণ সেভ করুন' চাপুন" : "GPS captured; click Save Restrictions");
+          },
+          () => showToast(bn() ? "লোকেশন অনুমতি পাওয়া যায়নি" : "Location permission denied"),
+          { enableHighAccuracy: true, timeout: 10000 },
+        );
+      });
+    }
+    if ($("btn-att-clear-gps")) {
+      $("btn-att-clear-gps").addEventListener("click", () => {
+        if ($("att-policy-lat")) $("att-policy-lat").value = "";
+        if ($("att-policy-lng")) $("att-policy-lng").value = "";
+        showToast(bn() ? "GPS সীমানা মুছে ফেলা হয়েছে; সেভ করুন" : "GPS cleared; click Save");
+      });
+    }
+    if ($("btn-att-use-my-ip")) {
+      $("btn-att-use-my-ip").addEventListener("click", () => {
+        const ip = state.attendanceData && state.attendanceData.admin_ip;
+        if (ip && $("att-policy-ip")) {
+          $("att-policy-ip").value = ip;
+          showToast(bn() ? `বর্তমান IP (${ip}) বসানো হয়েছে; সেভ করুন` : `Current IP (${ip}) filled`);
+        } else {
+          showToast(bn() ? "বর্তমান নেটওয়ার্ক IP পাওয়া যায়নি" : "Could not detect current IP");
+        }
+      });
+    }
+    if ($("att-policy-form")) {
+      $("att-policy-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const latVal = ($("att-policy-lat")?.value || "").trim();
+          const lngVal = ($("att-policy-lng")?.value || "").trim();
+          await api("/api/admin/attendance/policy", {
+            method: "POST",
+            body: {
+              batch_id: $("att-batch")?.value || "all",
+              require_active_session: Boolean($("att-policy-strict")?.checked),
+              require_device_lock: Boolean($("att-policy-device")?.checked),
+              center_lat: latVal === "" ? null : Number(latVal),
+              center_lng: lngVal === "" ? null : Number(lngVal),
+              radius_m: Number($("att-policy-radius")?.value || 50),
+              allowed_ip: ($("att-policy-ip")?.value || "").trim(),
+            },
+          });
+          showToast(bn() ? "ক্লাসরুম লোকেশন ও ডিভাইস নিয়ন্ত্রণ সেভ হয়েছে" : "Classroom restrictions saved");
+          await loadAdminAttendance();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    if ($("btn-adm-reset-device")) {
+      $("btn-adm-reset-device").addEventListener("click", async () => {
+        if (!state.selectedStudentDetail) return;
+        const sid = state.selectedStudentDetail.student.id;
+        try {
+          await api(`/api/admin/students/${sid}/reset-device`, { method: "POST", body: {} });
+          showToast(bn() ? "শিক্ষার্থীর ডিভাইস লক রিসেট হয়েছে" : "Student device lock reset");
+          await openStudentInspector(sid);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
     }
 
     if ($("res-file")) {

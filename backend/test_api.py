@@ -780,6 +780,47 @@ def main():
             st, _, att_list = req(base_url, f"/api/admin/attendance?batch_id={batch1_id}", token=a_token)
             assert st == 200 and len(att_list["attendance"]) >= 1
 
+            # Strict Classroom Policy: Closed Session, GPS Geofence (50m vs 150m), and Device Lock
+            st, _, pol_res = req(
+                base_url,
+                "/api/admin/attendance/policy",
+                method="POST",
+                token=a_token,
+                body={
+                    "batch_id": batch1_id,
+                    "require_active_session": True,
+                    "require_device_lock": True,
+                    "center_lat": 23.8103,
+                    "center_lng": 90.4125,
+                    "radius_m": 50,
+                },
+            )
+            assert st == 200 and pol_res["policy"]["radius_m"] == 50
+            st, _, _ = req(base_url, "/api/admin/attendance/session", method="POST", token=a_token, body={"batch_id": batch1_id, "mode": "close"})
+            assert st == 200
+            expect_http_error(403, base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "7799", "device_id": "dev-stu-3", "lat": 23.8103, "lng": 90.4125})
+
+            st, _, sess_timed = req(
+                base_url,
+                "/api/admin/attendance/session",
+                method="POST",
+                token=a_token,
+                body={"batch_id": batch1_id, "access_code": "5566", "duration_minutes": 10},
+            )
+            assert st == 201 and sess_timed["expires_at"]
+            expect_http_error(403, base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "5566", "device_id": "dev-stu-3"})
+            expect_http_error(403, base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "5566", "device_id": "dev-stu-3", "lat": 23.81165, "lng": 90.4125})
+            st, _, _ = req(base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "5566", "device_id": "dev-stu-3", "lat": 23.8104, "lng": 90.4125})
+            assert st == 200
+            st, _, demo_login = req(base_url, "/api/auth/login", method="POST", body={"contact": "01700000001", "password": "123456"})
+            assert st == 200
+            expect_http_error(403, base_url, "/api/attendance/check-in", method="POST", token=demo_login["token"], body={"access_code": "5566", "device_id": "dev-stu-3", "lat": 23.8104, "lng": 90.4125})
+            expect_http_error(403, base_url, "/api/attendance/check-out", method="POST", token=s_token_3, body={"access_code": "5566", "device_id": "dev-other", "lat": 23.8104, "lng": 90.4125})
+            st, _, _ = req(base_url, "/api/attendance/check-out", method="POST", token=s_token_3, body={"access_code": "5566", "device_id": "dev-stu-3", "lat": 23.8104, "lng": 90.4125})
+            assert st == 200
+            st, _, _ = req(base_url, f"/api/admin/students/{sid}/reset-device", method="POST", token=a_token, body={})
+            assert st == 200
+
             st, _, all_res = req(base_url, "/api/resources", token=s_token_3)
             assert st == 200 and any("শায়খ আহমাদুল্লাহ" in r["title_bn"] for r in all_res["resources"])
 

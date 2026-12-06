@@ -208,6 +208,7 @@ const SCHEMA_STATEMENTS = [
 		session_date TEXT NOT NULL,
 		access_code TEXT NOT NULL,
 		is_active INTEGER NOT NULL DEFAULT 1,
+		expires_at TEXT DEFAULT '',
 		created_by INTEGER NOT NULL,
 		created_at TEXT NOT NULL
 	)`,
@@ -221,8 +222,26 @@ const SCHEMA_STATEMENTS = [
 		verified_code TEXT DEFAULT '',
 		ip_address TEXT DEFAULT '',
 		user_agent TEXT DEFAULT '',
+		device_id TEXT DEFAULT '',
+		check_in_lat REAL DEFAULT NULL,
+		check_in_lng REAL DEFAULT NULL,
+		check_in_distance_m REAL DEFAULT NULL,
+		check_out_lat REAL DEFAULT NULL,
+		check_out_lng REAL DEFAULT NULL,
+		check_out_distance_m REAL DEFAULT NULL,
 		UNIQUE(user_id, session_date),
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	)`,
+	`CREATE TABLE IF NOT EXISTS attendance_policies (
+		batch_id INTEGER PRIMARY KEY,
+		require_active_session INTEGER NOT NULL DEFAULT 0,
+		require_device_lock INTEGER NOT NULL DEFAULT 1,
+		center_lat REAL DEFAULT NULL,
+		center_lng REAL DEFAULT NULL,
+		radius_m INTEGER NOT NULL DEFAULT 150,
+		allowed_ip TEXT DEFAULT '',
+		updated_by INTEGER DEFAULT NULL,
+		updated_at TEXT NOT NULL DEFAULT ''
 	)`,
 ];
 
@@ -615,7 +634,7 @@ async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
 	try {
-		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, avatarCol, appCol, reqAppCol] = await Promise.all([
+		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol] = await Promise.all([
 			db.prepare("SELECT COUNT(*) AS cnt FROM batches").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM checklist_items").first<{ cnt: number }>(),
@@ -633,9 +652,17 @@ async function runSeed(db: D1Database): Promise<void> {
 					"SELECT name FROM sqlite_master WHERE type='table' AND name='class_attendance'",
 				)
 				.first<{ name: string }>(),
+			db
+				.prepare(
+					"SELECT name FROM sqlite_master WHERE type='table' AND name='attendance_policies'",
+				)
+				.first<{ name: string }>(),
 			db.prepare("SELECT COUNT(avatar_url) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(approval_status) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(require_approval) AS cnt FROM batches").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(device_id) AS cnt FROM class_attendance").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(bound_device_id) AS cnt FROM users").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(expires_at) AS cnt FROM class_sessions").first<{ cnt: number }>(),
 		]);
 		if (
 			(bCnt?.cnt ?? 0) > 0 &&
@@ -647,9 +674,13 @@ async function runSeed(db: D1Database): Promise<void> {
 			(nCnt?.cnt ?? 0) > 0 &&
 			chunkTbl?.name &&
 			attTbl?.name &&
+			polTbl?.name &&
 			avatarCol !== null &&
 			appCol !== null &&
-			reqAppCol !== null
+			reqAppCol !== null &&
+			devCol !== null &&
+			boundDevCol !== null &&
+			sessExpCol !== null
 		) {
 			await migrateLegacySeedHashes(db);
 			await ensureCleanDuaSeedRows(db);
@@ -664,7 +695,16 @@ async function runSeed(db: D1Database): Promise<void> {
 	for (const alterSql of [
 		"ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''",
 		"ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'",
+		"ALTER TABLE users ADD COLUMN bound_device_id TEXT DEFAULT ''",
 		"ALTER TABLE batches ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 1",
+		"ALTER TABLE class_sessions ADD COLUMN expires_at TEXT DEFAULT ''",
+		"ALTER TABLE class_attendance ADD COLUMN device_id TEXT DEFAULT ''",
+		"ALTER TABLE class_attendance ADD COLUMN check_in_lat REAL DEFAULT NULL",
+		"ALTER TABLE class_attendance ADD COLUMN check_in_lng REAL DEFAULT NULL",
+		"ALTER TABLE class_attendance ADD COLUMN check_in_distance_m REAL DEFAULT NULL",
+		"ALTER TABLE class_attendance ADD COLUMN check_out_lat REAL DEFAULT NULL",
+		"ALTER TABLE class_attendance ADD COLUMN check_out_lng REAL DEFAULT NULL",
+		"ALTER TABLE class_attendance ADD COLUMN check_out_distance_m REAL DEFAULT NULL",
 	]) {
 		try {
 			await db.prepare(alterSql).run();

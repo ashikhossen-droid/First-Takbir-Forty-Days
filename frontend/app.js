@@ -57,6 +57,14 @@
     quranMode: "surah",
     attendance: null,
     attendanceSessionActive: false,
+    attendanceSessionExpiresAt: "",
+    attendancePolicy: {
+      require_active_session: false,
+      require_device_lock: true,
+      location_required: false,
+      radius_m: 150,
+      ip_required: false,
+    },
     zakatLive: null,
     personalGoals: loadStoredGoals(),
     deferredInstallPrompt: null,
@@ -338,7 +346,6 @@
     $("lbl-login-contact").textContent = t("contactLabel");
     $("lbl-login-password").textContent = t("passwordLabel");
     $("btn-login-submit").textContent = t("loginBtn");
-    $("demo-student-btn").textContent = t("demoLoginBtn");
     if ($("show-forgot-btn")) $("show-forgot-btn").textContent = t("forgotLink");
     if ($("lbl-forgot-title")) $("lbl-forgot-title").textContent = t("forgotTitle");
     if ($("lbl-forgot-contact")) $("lbl-forgot-contact").textContent = t("forgotContactLabel");
@@ -350,7 +357,6 @@
     if ($("btn-forgot-submit")) $("btn-forgot-submit").textContent = t("forgotSubmit");
     if ($("back-to-login-btn")) $("back-to-login-btn").textContent = t("backToLogin");
     $("fill-otp-btn").textContent = t("fillOtpBtn");
-    $("demo-hint").textContent = t("demoHint");
     $("lbl-motive-title").textContent = t("motiveTitle");
     $("lbl-motive-body").textContent = t("motiveBody");
     $("lbl-analytics-title").textContent = t("analyticsTitle");
@@ -2494,47 +2500,134 @@
     $("pt-isha").value = pt.isha || "19:30";
   }
 
+  function getDeviceId() {
+    let did = localStorage.getItem("ft_device_id");
+    if (!did) {
+      did =
+        window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID()
+          : `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem("ft_device_id", did);
+    }
+    return did;
+  }
+
+  function getAttendanceLocationIfRequired() {
+    const pol = state.attendancePolicy || {};
+    if (!pol.location_required) {
+      return Promise.resolve({});
+    }
+    const bn = state.lang === "bn";
+    if (!navigator.geolocation) {
+      return Promise.reject(
+        new Error(
+          bn
+            ? "ক্লাসরুম লোকেশন যাচাইয়ের জন্য GPS সমর্থিত ব্রাউজার প্রয়োজন।"
+            : "GPS geolocation is required for classroom attendance.",
+        ),
+      );
+    }
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          }),
+        () =>
+          reject(
+            new Error(
+              bn
+                ? "হাজিরা দিতে ডিভাইসের Location (GPS) চালু করে অনুমতি দিন।"
+                : "Please enable Location (GPS) permission to mark attendance.",
+            ),
+          ),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
+      );
+    });
+  }
+
   function renderClassAttendanceCard() {
     const pill = $("class-att-status-pill");
     const modePill = $("class-att-mode-pill");
     const detail = $("class-att-detail");
+    const policyHint = $("class-att-policy-hint");
     const codeInput = $("att-access-code");
     const toggleBtn = $("btn-att-toggle-code");
     const bn = state.lang === "bn";
     const att = state.attendance;
+    const pol = state.attendancePolicy || {};
     if (!pill || !detail) return;
     if (modePill) {
-      modePill.className = `pill ${state.attendanceSessionActive ? "gold" : "success"}`;
-      modePill.textContent = state.attendanceSessionActive
-        ? (bn ? "ক্লাস কোড সক্রিয়" : "Code Mode Active")
-        : (bn ? "স্বয়ংক্রিয় ১-ট্যাপ" : "Auto 1-Tap");
+      if (state.attendanceSessionActive) {
+        modePill.className = "pill gold";
+        modePill.textContent = bn ? "ক্লাস পিন সক্রিয়" : "PIN Mode Active";
+      } else if (pol.require_active_session) {
+        modePill.className = "pill warn";
+        modePill.textContent = bn ? "সেশন বন্ধ" : "Session Closed";
+      } else {
+        modePill.className = "pill success";
+        modePill.textContent = bn ? "স্বয়ংক্রিয় ১-ট্যাপ" : "Auto 1-Tap";
+      }
     }
     if (codeInput) {
       if (state.attendanceSessionActive) {
         codeInput.classList.remove("hidden");
-        codeInput.placeholder = bn ? "ক্লাস কোড (যেমন: 4821)" : "Classroom code (e.g. 4821)";
+        codeInput.placeholder = bn ? "ক্লাস পিন (যেমন: 4821)" : "Classroom PIN (e.g. 4821)";
       }
     }
     if (toggleBtn) {
-      toggleBtn.classList.toggle("hidden", state.attendanceSessionActive);
-      toggleBtn.textContent = bn ? "কোড থাকলে দিন" : "Have Code?";
+      toggleBtn.classList.toggle("hidden", state.attendanceSessionActive || Boolean(pol.require_active_session));
+      toggleBtn.textContent = bn ? "পিন থাকলে দিন" : "Have PIN?";
+    }
+    if (policyHint) {
+      const badges = [];
+      if (state.attendanceSessionExpiresAt) {
+        badges.push(bn ? `⏱ মেয়াদ: ${state.attendanceSessionExpiresAt.slice(11, 16)}` : `⏱ Exp: ${state.attendanceSessionExpiresAt.slice(11, 16)}`);
+      }
+      if (pol.location_required) {
+        badges.push(bn ? `📍 GPS সীমানা (${pol.radius_m || 50}মিঃ)` : `📍 GPS Geofence (${pol.radius_m || 50}m)`);
+      }
+      if (pol.ip_required) {
+        badges.push(bn ? "🌐 ক্লাস ওয়াই-ফাই" : "🌐 Classroom Wi-Fi");
+      }
+      if (pol.require_device_lock) {
+        badges.push(bn ? "📱 ডিভাইস লক" : "📱 Device Lock");
+      }
+      policyHint.textContent = badges.join(" • ");
+      policyHint.classList.toggle("hidden", badges.length === 0);
     }
     if (!att) {
       pill.className = "pill";
       pill.textContent = bn ? "আজ এখনো প্রবেশ করেননি" : "Not Checked In";
-      detail.textContent = state.attendanceSessionActive
-        ? (bn ? "বোর্ডে দেওয়া কোড লিখে Check-In ও ক্লাস শেষে Check-Out করুন।" : "Enter board code to Check-In and Check-Out.")
-        : (bn ? "স্বয়ংক্রিয় হাজিরা চালু: সরাসরি 'ক্লাসে প্রবেশ (Check-In)' বাটনে ট্যাপ করুন।" : "Auto Attendance: Just tap Check-In when class starts.");
+      if (state.attendanceSessionActive) {
+        detail.textContent = bn
+          ? "শিক্ষকের দেওয়া ক্লাস পিন লিখে Check-In ও ক্লাস শেষে Check-Out করুন।"
+          : "Enter classroom PIN to Check-In and Check-Out.";
+      } else if (pol.require_active_session) {
+        detail.textContent = bn
+          ? "এই মুহূর্তে ক্লাস সেশন বন্ধ আছে; শিক্ষক ক্লাস শুরু করে পিন দিলে হাজিরা দিতে পারবেন।"
+          : "Classroom session is closed; wait for teacher to open session.";
+      } else {
+        detail.textContent = bn
+          ? "স্বয়ংক্রিয় হাজিরা চালু: সরাসরি 'ক্লাসে প্রবেশ (Check-In)' বাটনে ট্যাপ করুন।"
+          : "Auto Attendance: Just tap Check-In when class starts.";
+      }
       return;
     }
+    const distInfo =
+      att.check_in_distance_m !== null && att.check_in_distance_m !== undefined
+        ? ` • 📍${Math.round(Number(att.check_in_distance_m))}m`
+        : "";
     if (att.check_out_at) {
       pill.className = "pill success";
       pill.textContent = bn ? "হাজিরা সম্পন্ন" : "Completed";
-      detail.textContent = `${bn ? "প্রবেশ" : "In"}: ${att.check_in_at} • ${bn ? "প্রস্থান" : "Out"}: ${att.check_out_at}`;
+      detail.textContent = `${bn ? "প্রবেশ" : "In"}: ${att.check_in_at} • ${bn ? "প্রস্থান" : "Out"}: ${att.check_out_at}${distInfo}`;
     } else {
       pill.className = "pill gold";
       pill.textContent = bn ? "ক্লাসে উপস্থিত" : "Checked In";
-      detail.textContent = `${bn ? "প্রবেশ সময়" : "Checked In"}: ${att.check_in_at} (${bn ? "ক্লাস শেষে প্রস্থান চাপুন" : "Tap Check-Out after class"})`;
+      detail.textContent = `${bn ? "প্রবেশ সময়" : "Checked In"}: ${att.check_in_at}${distInfo} (${bn ? "ক্লাস শেষে প্রস্থান চাপুন" : "Tap Check-Out after class"})`;
     }
   }
 
@@ -2543,6 +2636,8 @@
       const res = await api("/api/attendance/today");
       state.attendance = res.attendance || null;
       state.attendanceSessionActive = !!res.active_session_exists;
+      state.attendanceSessionExpiresAt = res.session_expires_at || "";
+      if (res.policy) state.attendancePolicy = res.policy;
       renderClassAttendanceCard();
     } catch (e) {}
   }
@@ -2618,6 +2713,8 @@
     state.leaderboard = lbRes.leaderboard || [];
     state.attendance = attRes.attendance || null;
     state.attendanceSessionActive = !!attRes.active_session_exists;
+    state.attendanceSessionExpiresAt = attRes.session_expires_at || "";
+    if (attRes.policy) state.attendancePolicy = attRes.policy;
 
     const offset = computeDayOffset(state.user.start_date);
     const clampedOffset120 = Math.min(120, Math.max(1, offset));
@@ -2732,12 +2829,6 @@
         $("login-error").textContent = err.message;
         $("login-error").classList.remove("hidden");
       }
-    });
-
-    $("demo-student-btn").addEventListener("click", async () => {
-      $("login-contact").value = "01700000001";
-      $("login-password").value = "123456";
-      $("login-form").dispatchEvent(new Event("submit"));
     });
 
     $("send-otp-btn").addEventListener("click", async () => {
@@ -3061,9 +3152,10 @@
       $("btn-att-checkin").addEventListener("click", async () => {
         const code = ($("att-access-code")?.value || "").trim();
         try {
+          const coords = await getAttendanceLocationIfRequired();
           const res = await api("/api/attendance/check-in", {
             method: "POST",
-            body: { access_code: code },
+            body: { access_code: code, device_id: getDeviceId(), ...coords },
           });
           state.attendance = res.attendance;
           renderClassAttendanceCard();
@@ -3078,9 +3170,10 @@
       $("btn-att-checkout").addEventListener("click", async () => {
         const code = ($("att-access-code")?.value || "").trim();
         try {
+          const coords = await getAttendanceLocationIfRequired();
           const res = await api("/api/attendance/check-out", {
             method: "POST",
-            body: { access_code: code },
+            body: { access_code: code, device_id: getDeviceId(), ...coords },
           });
           state.attendance = res.attendance;
           renderClassAttendanceCard();
