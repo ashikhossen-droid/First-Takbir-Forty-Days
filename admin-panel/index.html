@@ -153,6 +153,30 @@
           <div class="stack-sm" id="recent-reasons-list"></div>
         </section>
       </div>
+
+      <!-- Daily Qur'an Class Attendance Control -->
+      <section class="card stack-md" id="admin-attendance-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-adm-attendance-title">কুরআন ক্লাস দৈনিক হাজিরা (প্রবেশ ও প্রস্থান ভেরিফিকেশন)</h2>
+          <span class="pill gold" id="adm-att-active-code-pill">কোনো সক্রিয় কোড নেই</span>
+        </div>
+        <form id="att-session-form" style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
+          <div class="field" style="min-width:170px; flex:1;">
+            <label for="att-batch" id="lbl-att-batch">ব্যাচ</label>
+            <select class="select" id="att-batch"></select>
+          </div>
+          <div class="field" style="min-width:150px;">
+            <label for="att-date" id="lbl-att-date">তারিখ</label>
+            <input class="input" id="att-date" type="date" />
+          </div>
+          <div class="field" style="min-width:150px;">
+            <label for="att-custom-code" id="lbl-att-code">ক্লাস কোড (খালি রাখলে অটো)</label>
+            <input class="input" id="att-custom-code" type="text" maxlength="10" placeholder="যেমন: 4821" />
+          </div>
+          <button type="submit" class="btn btn-primary" id="btn-start-att-session">কোড চালু / পরিবর্তন করুন</button>
+        </form>
+        <div class="table-wrap" id="admin-attendance-table"></div>
+      </section>
     </section>
 
     <!-- TAB 2: Students Directory & Individual Checklist Inspector -->
@@ -170,6 +194,49 @@
           <button type="button" class="btn" id="export-batch-csv-btn">CSV/Excel ডাউনলোড</button>
           <button type="button" class="btn btn-gold" id="print-admin-btn">প্রিন্ট</button>
         </div>
+      </section>
+
+      <!-- Pending Student Registrations Card -->
+      <section class="card stack-md hidden" id="pending-approvals-card" style="border-left:4px solid var(--accent-gold);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-pending-approvals">অনুমোদনের অপেক্ষমাণ নতুন শিক্ষার্থী</h2>
+          <span class="pill warn" id="pending-count-pill">0</span>
+        </div>
+        <div class="stack-sm" id="pending-approvals-list"></div>
+      </section>
+
+      <!-- 1-Page Batch Daily & Date-Range Checklist Matrix -->
+      <section class="card stack-md" id="batch-summary-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-batch-matrix-title">১-পাতার ব্যাচ আমল ও সালাত সামারি (একদিন বা তারিখ অনুযায়ী)</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;" class="no-print">
+            <button type="button" class="btn btn-sm" id="btn-sum-today">আজকের ১ দিন</button>
+            <button type="button" class="btn btn-sm" id="btn-sum-month">১–৩০ দিন (এই মাস)</button>
+            <button type="button" class="btn btn-sm" id="btn-csv-summary">ম্যাট্রিক্স CSV</button>
+            <button type="button" class="btn btn-sm btn-gold" id="btn-print-summary">১-পাতা প্রিন্ট</button>
+          </div>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;" class="no-print">
+          <div class="field" style="min-width:180px; flex:1;">
+            <label for="sum-batch" id="lbl-sum-batch">ব্যাচ নির্বাচন</label>
+            <select class="select" id="sum-batch"></select>
+          </div>
+          <div class="field" style="min-width:145px;">
+            <label for="sum-start-date" id="lbl-sum-start">শুরুর তারিখ</label>
+            <input class="input" id="sum-start-date" type="date" />
+          </div>
+          <div class="field" style="min-width:145px;">
+            <label for="sum-end-date" id="lbl-sum-end">শেষের তারিখ</label>
+            <input class="input" id="sum-end-date" type="date" />
+          </div>
+          <button type="button" class="btn btn-primary" id="btn-load-summary">সামারি দেখুন</button>
+        </div>
+        <div id="batch-summary-meta" class="brand-subtitle"></div>
+        <div class="table-wrap" id="batch-summary-wrap"></div>
+        <details>
+          <summary style="cursor:pointer; font-weight:600; font-size:0.88rem;" id="lbl-matrix-legend-toggle">১–২৫ নম্বর আমলের পূর্ণ তালিকা (Legend)</summary>
+          <div id="batch-summary-legend" style="margin-top:8px; display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:6px; font-size:0.82rem;"></div>
+        </details>
       </section>
 
       <section class="card stack-md">

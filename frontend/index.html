@@ -249,6 +249,20 @@
         <div class="stack-sm" id="personal-goals-bars"></div>
       </section>
 
+      <!-- Daily Qur'an Class Attendance Check-In / Check-Out -->
+      <article class="card card-sm stack-sm" id="class-attendance-card" style="border-left:4px solid var(--accent-primary);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <strong id="lbl-class-att-title">দৈনিক কুরআন ক্লাস হাজিরা (প্রবেশ ও প্রস্থান)</strong>
+          <span class="pill" id="class-att-status-pill">অপেক্ষমাণ</span>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input class="input" id="att-access-code" type="text" maxlength="10" placeholder="ক্লাসরুম কোড (যেমন: 4821)" style="max-width:210px;" />
+          <button type="button" class="btn btn-sm btn-primary" id="btn-att-checkin">ক্লাসে প্রবেশ (Check-In)</button>
+          <button type="button" class="btn btn-sm btn-gold" id="btn-att-checkout">ক্লাস প্রস্থান (Check-Out)</button>
+        </div>
+        <small class="brand-subtitle" id="class-att-detail"></small>
+      </article>
+
       <!-- Jumu'ah Weekly Card (shown on Fridays or toggleable) -->
       <article class="card card-sm stack-sm hidden" id="jumuah-card" style="border-color: var(--accent-gold);">
         <div style="display:flex; justify-content:space-between; align-items:center;">
@@ -442,9 +456,20 @@
 
       <section class="card stack-md section-accent-quran" id="quran-reader-card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quran-reader-title">পবিত্র কুরআন তিলাওয়াত ও অনুবাদ (১১৪ সূরা)</h2>
-          <select class="select" id="quran-surah-select" aria-label="Select Surah" style="width:auto; min-width:min(240px, 100%); max-width:100%;"></select>
+          <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quran-reader-title">পবিত্র কুরআন, আমপারা ও নূরানী কায়দা</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <button type="button" class="btn btn-sm btn-gold" id="quran-play-surah-btn">▶ সম্পূর্ণ সূরা শুনুন</button>
+            <button type="button" class="btn btn-sm hidden" id="quran-stop-audio-btn">■ থামান</button>
+            <select class="select" id="quran-surah-select" aria-label="Select Surah" style="width:auto; min-width:min(220px, 100%); max-width:100%;"></select>
+          </div>
         </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;" role="tablist" aria-label="Quran Modes">
+          <button type="button" class="btn btn-sm btn-primary quran-mode-btn active" data-qmode="surah" id="qmode-surah-btn">পবিত্র কুরআন (১১৪ সূরা)</button>
+          <button type="button" class="btn btn-sm quran-mode-btn" data-qmode="ampara" id="qmode-ampara-btn">আমপারা (পারা ৩০)</button>
+          <button type="button" class="btn btn-sm quran-mode-btn" data-qmode="qaida" id="qmode-qaida-btn">নূরানী কায়দা</button>
+        </div>
+        <div id="ampara-surahs-grid" class="hidden" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px;"></div>
+        <div id="qaida-lessons-box" class="stack-sm hidden"></div>
         <div class="stack-sm" id="quran-ayahs-box"></div>
       </section>
 

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS batches (
     description TEXT DEFAULT '',
     start_date TEXT DEFAULT '',
     is_active INTEGER DEFAULT 1,
+    require_approval INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL
 );
 
@@ -17,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'student',
     is_verified INTEGER NOT NULL DEFAULT 1,
+    approval_status TEXT NOT NULL DEFAULT 'approved',
     start_date TEXT NOT NULL,
     prayer_times_json TEXT DEFAULT '{}',
     avatar_url TEXT DEFAULT '',
@@ -213,6 +215,30 @@ CREATE TABLE IF NOT EXISTS hadiths (
     text_en TEXT NOT NULL,
     source_bn TEXT NOT NULL,
     source_en TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS class_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id INTEGER DEFAULT NULL,
+    session_date TEXT NOT NULL,
+    access_code TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS class_attendance (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    batch_id INTEGER NOT NULL,
+    session_date TEXT NOT NULL,
+    check_in_at TEXT NOT NULL,
+    check_out_at TEXT DEFAULT '',
+    verified_code TEXT DEFAULT '',
+    ip_address TEXT DEFAULT '',
+    user_agent TEXT DEFAULT '',
+    UNIQUE(user_id, session_date),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
 -- Seed batches idempotently

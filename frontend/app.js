@@ -49,7 +49,15 @@
     activeQuiz: null,
     quizAnswers: {},
     prayerDrafts: {},
-    surahCache: {},
+    surahCache: (() => {
+      try {
+        return JSON.parse(localStorage.getItem("ft_surah_cache_v1") || "{}");
+      } catch (e) {
+        return {};
+      }
+    })(),
+    quranMode: "surah",
+    attendance: null,
     personalGoals: loadStoredGoals(),
     deferredInstallPrompt: null,
     offlineQueue: JSON.parse(localStorage.getItem("ft_offline_queue") || "[]"),
@@ -57,6 +65,8 @@
 
   let sharedAudioCtx = null;
   let checklistSyncTimers = {};
+  let activeQuranAudio = null;
+  let quranPlayAllAbort = false;
 
   const $ = (id) => document.getElementById(id);
   const t = (key) => (window.APP_I18N[state.lang] && window.APP_I18N[state.lang][key]) || key;
@@ -311,6 +321,15 @@
     if ($("refresh-library-btn")) $("refresh-library-btn").textContent = t("syncLibraryBtn");
     if ($("lbl-quizzes-section")) $("lbl-quizzes-section").textContent = t("quizzesSectionTitle");
     if ($("lbl-hadith-books-title")) $("lbl-hadith-books-title").textContent = t("hadithBooksTitle");
+    if ($("lbl-class-att-title")) $("lbl-class-att-title").textContent = t("classAttTitle");
+    if ($("btn-att-checkin")) $("btn-att-checkin").textContent = t("attCheckInBtn");
+    if ($("btn-att-checkout")) $("btn-att-checkout").textContent = t("attCheckOutBtn");
+    if ($("att-access-code")) $("att-access-code").placeholder = t("attCodePlaceholder");
+    if ($("qmode-surah-btn")) $("qmode-surah-btn").textContent = t("qmodeSurah");
+    if ($("qmode-ampara-btn")) $("qmode-ampara-btn").textContent = t("qmodeAmpara");
+    if ($("qmode-qaida-btn")) $("qmode-qaida-btn").textContent = t("qmodeQaida");
+    if ($("quran-play-surah-btn")) $("quran-play-surah-btn").textContent = t("playSurahAudio");
+    if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").textContent = t("stopAudioBtn");
     $("show-login-btn").textContent = t("loginTab");
     $("show-register-btn").textContent = t("registerTab");
     $("lbl-login-contact").textContent = t("contactLabel");
@@ -1406,79 +1425,177 @@
     },
   };
 
+  const OFFLINE_SURAH_START_GLOBAL = { 1: 1, 112: 6222, 113: 6226, 114: 6231 };
+
+  function stopQuranAudio() {
+    quranPlayAllAbort = true;
+    if (activeQuranAudio) {
+      try {
+        activeQuranAudio.pause();
+        activeQuranAudio.src = "";
+      } catch (e) {}
+      activeQuranAudio = null;
+    }
+    if ("speechSynthesis" in window) {
+      try { window.speechSynthesis.cancel(); } catch (e) {}
+    }
+    if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
+  }
+
+  function playAyahMp3OrTts(globalNumber, fallbackArabic) {
+    return new Promise((resolve) => {
+      if (globalNumber && navigator.onLine) {
+        if (activeQuranAudio) {
+          try { activeQuranAudio.pause(); } catch (e) {}
+        }
+        const audio = new Audio(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNumber}.mp3`);
+        activeQuranAudio = audio;
+        if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.remove("hidden");
+        audio.onended = () => resolve(true);
+        audio.onerror = () => {
+          speakDua(fallbackArabic || "");
+          resolve(false);
+        };
+        audio.play().catch(() => {
+          speakDua(fallbackArabic || "");
+          resolve(false);
+        });
+      } else {
+        speakDua(fallbackArabic || "");
+        setTimeout(() => resolve(true), 2200);
+      }
+    });
+  }
+
+  function transliterateWordToBn(word) {
+    const w = String(word || "")
+      .toLowerCase()
+      .replace(/['`’‘ʿʾ-]/g, "");
+    if (!w) return "";
+    const consMap = [
+      ["kh", "খ"], ["gh", "গ"], ["sh", "শ"], ["th", "ছ"], ["dh", "য"], ["ch", "চ"], ["ph", "ফ"], ["zh", "য"],
+      ["b", "ব"], ["c", "ক"], ["d", "দ"], ["f", "ফ"], ["g", "গ"], ["h", "হ"], ["j", "জ"], ["k", "ক"],
+      ["l", "ল"], ["m", "ম"], ["n", "ন"], ["p", "প"], ["q", "ক্ব"], ["r", "র"], ["s", "স"], ["t", "ত"],
+      ["v", "ভ"], ["w", "ও"], ["y", "ই"], ["z", "য"],
+      ["ḥ", "হ"], ["ṣ", "স"], ["ṭ", "ত"], ["ẓ", "য"], ["ḍ", "দ"],
+    ];
+    const vowelStandalone = [
+      ["aa", "আ"], ["ee", "ঈ"], ["ii", "ঈ"], ["oo", "ঊ"], ["uu", "ঊ"],
+      ["ā", "আ"], ["ī", "ঈ"], ["ū", "ঊ"],
+      ["a", "আ"], ["e", "এ"], ["i", "ই"], ["o", "ও"], ["u", "উ"],
+    ];
+    const vowelKar = [
+      ["aa", "া"], ["ee", "ী"], ["ii", "ী"], ["oo", "ূ"], ["uu", "ূ"],
+      ["ā", "া"], ["ī", "ী"], ["ū", "ূ"],
+      ["a", "া"], ["e", "ে"], ["i", "ি"], ["o", "ো"], ["u", "ু"],
+    ];
+
+    let out = "";
+    let i = 0;
+    let lastWasCons = false;
+    while (i < w.length) {
+      let matched = false;
+      const slice = w.slice(i);
+      const vTable = lastWasCons ? vowelKar : vowelStandalone;
+      for (const [lat, bn] of vTable) {
+        if (slice.startsWith(lat)) {
+          out += bn;
+          i += lat.length;
+          lastWasCons = false;
+          matched = true;
+          break;
+        }
+      }
+      if (matched) continue;
+      for (const [lat, bn] of consMap) {
+        if (slice.startsWith(lat)) {
+          out += bn;
+          i += lat.length;
+          lastWasCons = true;
+          matched = true;
+          break;
+        }
+      }
+      if (!matched) {
+        i += 1;
+        lastWasCons = false;
+      }
+    }
+    return out;
+  }
+
   function latinToBanglaPronunciation(txt) {
     if (!txt) return "";
-    return txt
-      .replace(/\bAl-/gi, "আল-")
-      .replace(/\bWa-/gi, "ওয়া-")
-      .replace(/[āĀ]/g, "আ")
-      .replace(/[īĪ]/g, "ঈ")
-      .replace(/[ūŪ]/g, "ঊ")
-      .replace(/[ṣṢ]/g, "স")
-      .replace(/[ḥḤ]/g, "হ")
-      .replace(/[ṭṬ]/g, "ত")
-      .replace(/[ẓẒ]/g, "য")
-      .replace(/[ḍḌ]/g, "দ")
-      .replace(/['`’‘ʿʾ]/g, "")
-      .replace(/th/gi, "ছ")
-      .replace(/dh/gi, "য")
-      .replace(/sh/gi, "শ")
-      .replace(/kh/gi, "খ")
-      .replace(/gh/gi, "গ")
-      .replace(/aw/gi, "আও")
-      .replace(/ay/gi, "আই")
-      .replace(/aa/gi, "আ")
-      .replace(/ee|ii/gi, "ঈ")
-      .replace(/oo|uu/gi, "ঊ")
-      .replace(/\ba/gi, "আ")
-      .replace(/\bi/gi, "ই")
-      .replace(/\bu/gi, "উ")
-      .replace(/\be/gi, "এ")
-      .replace(/\bo/gi, "ও")
-      .replace(/b/gi, "ব")
-      .replace(/c/gi, "ক")
-      .replace(/d/gi, "দ")
-      .replace(/f/gi, "ফ")
-      .replace(/g/gi, "গ")
-      .replace(/h/gi, "হ")
-      .replace(/j/gi, "জ")
-      .replace(/k/gi, "ক")
-      .replace(/l/gi, "ল")
-      .replace(/m/gi, "ম")
-      .replace(/n/gi, "ন")
-      .replace(/p/gi, "প")
-      .replace(/q/gi, "ক্ব")
-      .replace(/r/gi, "র")
-      .replace(/s/gi, "স")
-      .replace(/t/gi, "ত")
-      .replace(/v/gi, "ভ")
-      .replace(/w/gi, "ও")
-      .replace(/y/gi, "ই")
-      .replace(/z/gi, "য")
-      .replace(/a/gi, "া")
-      .replace(/i/gi, "ি")
-      .replace(/u/gi, "ু")
-      .replace(/e/gi, "ে")
-      .replace(/o/gi, "ো");
+    return String(txt)
+      .split(/(\s+)/)
+      .map((part) => (/^\s+$/.test(part) ? part : transliterateWordToBn(part)))
+      .join("")
+      .trim();
+  }
+
+  function persistSurahToLocal(num, data) {
+    try {
+      state.surahCache[num] = data;
+      const keys = Object.keys(state.surahCache);
+      if (keys.length > 25) {
+        delete state.surahCache[keys[0]];
+      }
+      localStorage.setItem("ft_surah_cache_v1", JSON.stringify(state.surahCache));
+    } catch (e) {}
+  }
+
+  function renderQuranAyahCards(list) {
+    const box = $("quran-ayahs-box");
+    box.innerHTML = list
+      .map(
+        (item) => `<div class="card card-sm stack-sm">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span class="pill gold">${item.ref}</span>
+            <button type="button" class="btn btn-sm play-ayah-btn" data-gnum="${item.globalNum || 0}" data-ar="${escapeHtml(item.ar)}">${t("listenAyahBtn")}</button>
+          </div>
+          <p class="arabic-text" style="margin:0;">${escapeHtml(item.ar)}</p>
+          <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(item.tr)}</p>
+          <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(item.meaning)}</p>
+        </div>`
+      )
+      .join("");
+    box.querySelectorAll(".play-ayah-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        stopQuranAudio();
+        playAyahMp3OrTts(Number(btn.dataset.gnum || 0), btn.dataset.ar);
+      });
+    });
+  }
+
+  function getActiveSurahAudioQueue(num) {
+    const cached = state.surahCache[num];
+    if (cached && cached.arEd && cached.arEd.ayahs) {
+      return cached.arEd.ayahs.map((a) => ({ globalNum: a.number || 0, ar: a.text || "" }));
+    }
+    const off = OFFLINE_SURAHS[num];
+    if (off && off.ayahs) {
+      const startG = OFFLINE_SURAH_START_GLOBAL[num] || 0;
+      return off.ayahs.map((a, idx) => ({ globalNum: startG ? startG + idx : 0, ar: a.ar || "" }));
+    }
+    return [];
   }
 
   function renderCachedSurah(num, cachedData, offline) {
-    const box = $("quran-ayahs-box");
     const { arEd, trEd, bnEd, enEd } = cachedData;
-    box.innerHTML = arEd.ayahs
-      .map((a, i) => {
-        const rawTr = trEd.ayahs[i]?.text || "";
-        const trLine = offline && offline.ayahs[i]?.tr_bn
-          ? offline.ayahs[i].tr_bn
-          : `${latinToBanglaPronunciation(rawTr)} (${rawTr})`;
-        return `<div class="card card-sm stack-sm">
-          <span class="pill gold">${num}:${a.numberInSurah}</span>
-          <p class="arabic-text" style="margin:0;">${escapeHtml(a.text)}</p>
-          <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(trLine)}</p>
-          <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""))}</p>
-        </div>`;
-      })
-      .join("");
+    const rows = arEd.ayahs.map((a, i) => {
+      const rawTr = trEd.ayahs[i]?.text || "";
+      const trLine = offline && offline.ayahs[i]?.tr_bn
+        ? offline.ayahs[i].tr_bn
+        : `${latinToBanglaPronunciation(rawTr)} (${rawTr})`;
+      return {
+        ref: `${num}:${a.numberInSurah}`,
+        globalNum: a.number || 0,
+        ar: a.text,
+        tr: trLine,
+        meaning: state.lang === "bn" ? (bnEd.ayahs[i]?.text || "") : (enEd.ayahs[i]?.text || ""),
+      };
+    });
+    renderQuranAyahCards(rows);
   }
 
   async function loadSurahReader(num) {
@@ -1489,16 +1606,16 @@
       return;
     }
     if (offline) {
-      box.innerHTML = offline.ayahs
-        .map(
-          (a, i) => `<div class="card card-sm stack-sm">
-            <div style="display:flex; justify-content:space-between;"><span class="pill gold">${num}:${i + 1}</span></div>
-            <p class="arabic-text" style="margin:0;">${escapeHtml(a.ar)}</p>
-            <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(a.tr_bn)}</p>
-            <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(state.lang === "bn" ? a.bn : a.en)}</p>
-          </div>`
-        )
-        .join("");
+      const startG = OFFLINE_SURAH_START_GLOBAL[num] || 0;
+      renderQuranAyahCards(
+        offline.ayahs.map((a, i) => ({
+          ref: `${num}:${i + 1}`,
+          globalNum: startG ? startG + i : 0,
+          ar: a.ar,
+          tr: a.tr_bn,
+          meaning: state.lang === "bn" ? a.bn : a.en,
+        }))
+      );
     } else if (!navigator.onLine) {
       box.innerHTML = `<div class="card card-sm" style="color:var(--text-secondary);">${escapeHtml(t("surahOfflineMsg"))}</div>`;
       return;
@@ -1511,8 +1628,9 @@
         const json = await res.json();
         if (json.code === 200 && json.data && json.data.length === 4) {
           const [arEd, trEd, bnEd, enEd] = json.data;
-          state.surahCache[num] = { arEd, trEd, bnEd, enEd };
-          renderCachedSurah(num, state.surahCache[num], offline);
+          const packed = { arEd, trEd, bnEd, enEd };
+          persistSurahToLocal(num, packed);
+          renderCachedSurah(num, packed, offline);
           return;
         }
       } catch (e) {}
@@ -1520,6 +1638,98 @@
         box.innerHTML = `<div class="card card-sm" style="color:var(--text-secondary);">${escapeHtml(t("surahOfflineMsg"))}</div>`;
       }
     }
+  }
+
+  function renderAmparaAndQaida() {
+    const bn = state.lang === "bn";
+    if ($("ampara-surahs-grid")) {
+      const amparaList = (window.QURAN_114_SURAHS || []).filter((s) => s[0] >= 78);
+      $("ampara-surahs-grid").innerHTML = amparaList
+        .map(
+          (s) => `<button type="button" class="btn btn-sm ampara-chip" data-surah="${s[0]}" style="justify-content:flex-start; text-align:left;">
+            <span><strong>${s[0]}.</strong> ${escapeHtml(bn ? s[1] : s[2])} <small style="opacity:0.75;">(${s[3]})</small></span>
+          </button>`
+        )
+        .join("");
+      $("ampara-surahs-grid").querySelectorAll(".ampara-chip").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const sNum = Number(btn.dataset.surah);
+          if ($("quran-surah-select")) $("quran-surah-select").value = String(sNum);
+          setQuranMode("surah");
+          loadSurahReader(sNum);
+        });
+      });
+    }
+
+    if ($("qaida-lessons-box")) {
+      const letters = [
+        ["ا", "আলিফ"], ["ب", "বা"], ["ت", "তা"], ["ث", "ছা"], ["ج", "জীম"], ["ح", "হা"], ["خ", "খা"],
+        ["د", "দাল"], ["ذ", "যাল"], ["ر", "রা"], ["ز", "যা"], ["س", "সীন"], ["ش", "শীন"], ["ص", "ছোয়াদ"],
+        ["ض", "দোয়াদ"], ["ط", "তোয়া"], ["ظ", "যোয়া"], ["ع", "আইন"], ["غ", "গইন"], ["ف", "ফা"], ["ق", "ক্বফ"],
+        ["ك", "কাফ"], ["ل", "লাম"], ["م", "মীম"], ["ن", "নূন"], ["و", "ওয়াও"], ["ه", "হা"], ["ء", "হামযাহ"], ["ي", "ইয়া"],
+      ];
+      const lessons = [
+        {
+          title: bn ? "পাঠ ১: আরবি ২৯টি মূল হরফ (ক্লিক করে শুনুন)" : "Lesson 1: 29 Arabic Letters (Tap to Listen)",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:6px;">${letters
+            .map(
+              ([ar, label]) => `<button type="button" class="btn btn-sm qaida-speak-btn" data-ar="${ar}" style="min-width:66px; font-family:'Amiri',serif; font-size:1.1rem;">${ar} <small style="font-family:inherit; font-size:0.72rem; opacity:0.8;">${label}</small></button>`
+            )
+            .join("")}</div>`,
+        },
+        {
+          title: bn ? "পাঠ ২: হরকত — যবর (َ), যের (ِ), পেশ (ُ)" : "Lesson 2: Harakat — Fatha, Kasra, Damma",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَ بِ بُ">بَ بِ بُ (বা বি বু)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="تَ تِ تُ">تَ تِ تُ (তা তি তু)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="كَتَبَ">كَتَبَ (কাতাবা)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="عَلِمَ">عَلِمَ (আলিমা)</button>
+          </div>`,
+        },
+        {
+          title: bn ? "পাঠ ৩: তানভীন (ً ٍ ٌ), সাকিন (ْ) ও তাশদীদ (ّ)" : "Lesson 3: Tanwin, Sukun & Shaddah",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بً بٍ بٌ">بً بٍ بٌ (বান বিন বুন)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="أَبْ إِبْ أُبْ">أَبْ إِبْ أُبْ (সাকিন)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="رَبِّ تَبَّ">رَبِّ • تَبَّ (তাশদীদ)</button>
+          </div>`,
+        },
+        {
+          title: bn ? "পাঠ ৪: মাদ্দ (দীর্ঘ উচ্চারণ) ও সাধারণ যুক্তাক্ষর" : "Lesson 4: Madd (Elongation) & Practice Words",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَا بِي بُو">بَا بِي بُو (বা- বী- বূ-)</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="قَالَ يَقُولُ قِيلَ">قَالَ • يَقُولُ • قِيلَ</button>
+            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="إِيَّاكَ نَعْبُدُ">إِيَّاكَ نَعْبُدُ</button>
+          </div>`,
+        },
+      ];
+      $("qaida-lessons-box").innerHTML = lessons
+        .map(
+          (l) => `<article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+            <strong>${l.title}</strong>
+            ${l.html}
+          </article>`
+        )
+        .join("");
+      $("qaida-lessons-box").querySelectorAll(".qaida-speak-btn").forEach((btn) => {
+        btn.addEventListener("click", () => speakDua(btn.dataset.ar));
+      });
+    }
+  }
+
+  function setQuranMode(mode) {
+    state.quranMode = mode;
+    document.querySelectorAll(".quran-mode-btn").forEach((b) => {
+      const active = b.dataset.qmode === mode;
+      b.classList.toggle("active", active);
+      b.classList.toggle("btn-primary", active);
+    });
+    if ($("ampara-surahs-grid")) {
+      $("ampara-surahs-grid").style.display = mode === "ampara" ? "grid" : "none";
+      $("ampara-surahs-grid").classList.toggle("hidden", mode !== "ampara");
+    }
+    if ($("qaida-lessons-box")) $("qaida-lessons-box").classList.toggle("hidden", mode !== "qaida");
+    if ($("quran-ayahs-box")) $("quran-ayahs-box").classList.toggle("hidden", mode === "qaida");
   }
 
   function renderHistoryAndZakat() {
@@ -1666,9 +1876,15 @@
     }
     if (!sel.dataset.bound) {
       sel.dataset.bound = "1";
-      sel.addEventListener("change", () => loadSurahReader(Number(sel.value)));
+      sel.addEventListener("change", () => {
+        stopQuranAudio();
+        setQuranMode("surah");
+        loadSurahReader(Number(sel.value));
+      });
     }
     loadSurahReader(Number(sel.value || 1));
+    renderAmparaAndQaida();
+    setQuranMode(state.quranMode || "surah");
     renderHistoryAndZakat();
 
     // Duas
@@ -1952,11 +2168,43 @@
     $("pt-isha").value = pt.isha || "19:30";
   }
 
+  function renderClassAttendanceCard() {
+    const pill = $("class-att-status-pill");
+    const detail = $("class-att-detail");
+    const bn = state.lang === "bn";
+    const att = state.attendance;
+    if (!pill || !detail) return;
+    if (!att) {
+      pill.className = "pill";
+      pill.textContent = bn ? "আজ এখনো প্রবেশ করেননি" : "Not Checked In";
+      detail.textContent = bn ? "ক্লাসরুমে দেওয়া কোড লিখে Check-In ও ক্লাস শেষে Check-Out করুন।" : "Enter classroom code to Check-In and Check-Out.";
+      return;
+    }
+    if (att.check_out_at) {
+      pill.className = "pill success";
+      pill.textContent = bn ? "হাজিরা সম্পন্ন" : "Attendance Completed";
+      detail.textContent = `${bn ? "প্রবেশ" : "In"}: ${att.check_in_at} • ${bn ? "প্রস্থান" : "Out"}: ${att.check_out_at}`;
+    } else {
+      pill.className = "pill gold";
+      pill.textContent = bn ? "ক্লাসে উপস্থিত" : "Checked In";
+      detail.textContent = `${bn ? "প্রবেশ সময়" : "Checked In"}: ${att.check_in_at}`;
+    }
+  }
+
+  async function loadTodayAttendance() {
+    try {
+      const res = await api("/api/attendance/today");
+      state.attendance = res.attendance || null;
+      renderClassAttendanceCard();
+    } catch (e) {}
+  }
+
   function renderAll() {
     renderProfileUI();
     renderBanner();
     renderHadith();
     renderTakbirTab();
+    renderClassAttendanceCard();
     renderChecklistTab();
     renderLibraryTab();
     renderCommunityTab();
@@ -1996,7 +2244,7 @@
   }
 
   async function loadAllData() {
-    const [meRes, prayersRes, itemsRes, clRes, exRes, duasRes, hadithRes, resRes, noticesRes, fbRes, qaRes, lbRes] =
+    const [meRes, prayersRes, itemsRes, clRes, exRes, duasRes, hadithRes, resRes, noticesRes, fbRes, qaRes, lbRes, attRes] =
       await Promise.all([
         api("/api/me"),
         api("/api/prayers"),
@@ -2010,6 +2258,7 @@
         api("/api/feedback"),
         api("/api/qa"),
         api("/api/leaderboard"),
+        api("/api/attendance/today").catch(() => ({ attendance: null })),
       ]);
     state.user = meRes.user;
     state.prayerLogs = prayersRes.logs || [];
@@ -2025,6 +2274,7 @@
     state.feedback = fbRes.feedback || [];
     state.qa = qaRes.questions || [];
     state.leaderboard = lbRes.leaderboard || [];
+    state.attendance = attRes.attendance || null;
 
     const offset = computeDayOffset(state.user.start_date);
     state.selectedDay40 = Math.min(40, offset);
@@ -2190,6 +2440,16 @@
             password: $("reg-password").value.trim(),
           },
         });
+        if (res.pending || !res.token) {
+          $("register-form").reset();
+          $("otp-showcase").classList.add("hidden");
+          if ($("login-success")) {
+            $("login-success").textContent = (state.lang === "bn" ? res.message_bn : res.message_en) || t("pendingApprovalMsg");
+            $("login-success").classList.remove("hidden");
+          }
+          showAuthPanel("login");
+          return;
+        }
         state.token = res.token;
         localStorage.setItem("ft_token", state.token);
         await loadAllData();
@@ -2386,6 +2646,66 @@
 
     if ($("refresh-library-btn")) {
       $("refresh-library-btn").addEventListener("click", () => refreshLibraryData(true));
+    }
+
+    document.querySelectorAll(".quran-mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setQuranMode(btn.dataset.qmode));
+    });
+
+    if ($("quran-stop-audio-btn")) {
+      $("quran-stop-audio-btn").addEventListener("click", stopQuranAudio);
+    }
+
+    if ($("quran-play-surah-btn")) {
+      $("quran-play-surah-btn").addEventListener("click", async () => {
+        const sNum = Number($("quran-surah-select")?.value || 1);
+        setQuranMode("surah");
+        await loadSurahReader(sNum);
+        const queue = getActiveSurahAudioQueue(sNum);
+        if (!queue.length) return;
+        stopQuranAudio();
+        quranPlayAllAbort = false;
+        if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.remove("hidden");
+        for (const item of queue) {
+          if (quranPlayAllAbort) break;
+          await playAyahMp3OrTts(item.globalNum, item.ar);
+        }
+        if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
+      });
+    }
+
+    if ($("btn-att-checkin")) {
+      $("btn-att-checkin").addEventListener("click", async () => {
+        const code = ($("att-access-code")?.value || "").trim();
+        try {
+          const res = await api("/api/attendance/check-in", {
+            method: "POST",
+            body: { access_code: code },
+          });
+          state.attendance = res.attendance;
+          renderClassAttendanceCard();
+          showToast(t("savedMsg"));
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    if ($("btn-att-checkout")) {
+      $("btn-att-checkout").addEventListener("click", async () => {
+        const code = ($("att-access-code")?.value || "").trim();
+        try {
+          const res = await api("/api/attendance/check-out", {
+            method: "POST",
+            body: { access_code: code },
+          });
+          state.attendance = res.attendance;
+          renderClassAttendanceCard();
+          showToast(t("savedMsg"));
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
     }
 
     document.querySelectorAll("[data-tab]").forEach((btn) => {

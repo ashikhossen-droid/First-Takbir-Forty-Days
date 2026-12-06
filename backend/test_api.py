@@ -130,10 +130,39 @@ def main():
                     "password": "secret",
                 },
             )
-            assert st == 201 and reg["token"]
-            s_token = reg["token"]
+            assert st == 201 and reg.get("pending") is True and not reg.get("token")
+            expect_http_error(
+                403,
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "tariqul@gmail.com", "password": "secret"},
+            )
+            _, _, adm_pre = req(
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "admin@firsttakbir.org", "password": "admin123"},
+            )
+            pre_a_token = adm_pre["token"]
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/students/{reg['user']['id']}/approval",
+                method="POST",
+                token=pre_a_token,
+                body={"status": "approved"},
+            )
+            assert st == 200
+            st, _, s_login = req(
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "tariqul@gmail.com", "password": "secret"},
+            )
+            assert st == 200 and s_login["token"]
+            s_token = s_login["token"]
 
-            # Register a second student in batch 1 (later promoted to scholar) and one with CSV formula name
+            # Register a second student in batch 1 (later promoted to scholar) and approve via Admin
             _, _, otp2 = req(base_url, "/api/auth/send-otp", method="POST", body={"contact": "scholar@gmail.com"})
             _, _, reg2 = req(
                 base_url,
@@ -149,8 +178,31 @@ def main():
                 },
             )
             scholar_uid = reg2["user"]["id"]
-            scholar_token = reg2["token"]
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/students/{scholar_uid}/approval",
+                method="POST",
+                token=pre_a_token,
+                body={"status": "approved"},
+            )
+            assert st == 200
+            _, _, sch_login = req(
+                base_url,
+                "/api/auth/login",
+                method="POST",
+                body={"contact": "scholar@gmail.com", "password": "secret"},
+            )
+            scholar_token = sch_login["token"]
 
+            # Switch batch 2 to auto-approve and register student with CSV formula name
+            st, _, _ = req(
+                base_url,
+                f"/api/admin/batches/{batch2_id}/settings",
+                method="POST",
+                token=pre_a_token,
+                body={"require_approval": 0},
+            )
+            assert st == 200
             _, _, otp3 = req(base_url, "/api/auth/send-otp", method="POST", body={"contact": "01811-223344"})
             _, _, reg3 = req(
                 base_url,
@@ -166,6 +218,7 @@ def main():
                 },
             )
             b2_token = reg3["token"]
+            assert b2_token
 
             # 5. Log First Takbir prayer + verify lock + server-side got_first_takbir + validation
             st, _, pray_res = req(
@@ -677,6 +730,51 @@ def main():
             assert any(r["id"] == b3_res["id"] for r in s_res_after["resources"])
             st, _, _ = req(base_url, f"/api/admin/resources/{b3_res['id']}", method="DELETE", token=a_token)
             assert st == 200
+
+            # 13. Batch Date-Range Summary Matrix, Qur'an Class Attendance Check-In/Out, and Scholar Library Guides
+            from datetime import datetime, timezone, timedelta
+            today_str = datetime.now(timezone(timedelta(hours=6))).strftime("%Y-%m-%d")
+            st, _, bsum = req(
+                base_url,
+                f"/api/admin/batches/summary?batch_id={batch1_id}&start_date={today_str}&end_date={today_str}",
+                token=a_token,
+            )
+            assert st == 200 and len(bsum["items"]) == 25 and any(s["id"] == sid for s in bsum["students"])
+            expect_http_error(
+                400,
+                base_url,
+                f"/api/admin/batches/summary?batch_id={batch1_id}&start_date=2026-12-10&end_date=2026-12-01",
+                token=a_token,
+            )
+
+            st, _, sess1 = req(
+                base_url,
+                "/api/admin/attendance/session",
+                method="POST",
+                token=a_token,
+                body={"batch_id": batch1_id, "access_code": "4821"},
+            )
+            assert st == 201 and sess1["access_code"] == "4821"
+            expect_http_error(403, base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "9999"})
+            st, _, att_in = req(base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": "4821"})
+            assert st == 200 and att_in["attendance"]["check_in_at"]
+            # Admin rotates session code for Check-Out verification
+            st, _, sess2 = req(
+                base_url,
+                "/api/admin/attendance/session",
+                method="POST",
+                token=a_token,
+                body={"batch_id": batch1_id, "access_code": "7799"},
+            )
+            assert st == 201
+            expect_http_error(403, base_url, "/api/attendance/check-out", method="POST", token=s_token_3, body={"access_code": "4821"})
+            st, _, att_out = req(base_url, "/api/attendance/check-out", method="POST", token=s_token_3, body={"access_code": "7799"})
+            assert st == 200 and att_out["attendance"]["check_out_at"]
+            st, _, att_list = req(base_url, f"/api/admin/attendance?batch_id={batch1_id}", token=a_token)
+            assert st == 200 and len(att_list["attendance"]) >= 1
+
+            st, _, all_res = req(base_url, "/api/resources", token=s_token_3)
+            assert st == 200 and any("শায়খ আহমাদুল্লাহ" in r["title_bn"] for r in all_res["resources"])
 
             st, _, _ = req(base_url, f"/api/admin/students/{sid}/reset-data", method="POST", token=a_token, body={})
             assert st == 200

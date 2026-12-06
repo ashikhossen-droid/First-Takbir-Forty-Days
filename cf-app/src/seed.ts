@@ -7,6 +7,7 @@ const SCHEMA_STATEMENTS = [
 		description TEXT DEFAULT '',
 		start_date TEXT DEFAULT '',
 		is_active INTEGER DEFAULT 1,
+		require_approval INTEGER NOT NULL DEFAULT 1,
 		created_at TEXT NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS users (
@@ -19,6 +20,7 @@ const SCHEMA_STATEMENTS = [
 		password_hash TEXT NOT NULL,
 		role TEXT NOT NULL DEFAULT 'student',
 		is_verified INTEGER NOT NULL DEFAULT 1,
+		approval_status TEXT NOT NULL DEFAULT 'approved',
 		start_date TEXT NOT NULL,
 		prayer_times_json TEXT DEFAULT '{}',
 		avatar_url TEXT DEFAULT '',
@@ -199,6 +201,28 @@ const SCHEMA_STATEMENTS = [
 		text_en TEXT NOT NULL,
 		source_bn TEXT NOT NULL,
 		source_en TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS class_sessions (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		batch_id INTEGER DEFAULT NULL,
+		session_date TEXT NOT NULL,
+		access_code TEXT NOT NULL,
+		is_active INTEGER NOT NULL DEFAULT 1,
+		created_by INTEGER NOT NULL,
+		created_at TEXT NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS class_attendance (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		batch_id INTEGER NOT NULL,
+		session_date TEXT NOT NULL,
+		check_in_at TEXT NOT NULL,
+		check_out_at TEXT DEFAULT '',
+		verified_code TEXT DEFAULT '',
+		ip_address TEXT DEFAULT '',
+		user_agent TEXT DEFAULT '',
+		UNIQUE(user_id, session_date),
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	)`,
 ];
 
@@ -579,7 +603,7 @@ async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
 	try {
-		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, avatarCol] = await Promise.all([
+		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, avatarCol, appCol, reqAppCol] = await Promise.all([
 			db.prepare("SELECT COUNT(*) AS cnt FROM batches").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM checklist_items").first<{ cnt: number }>(),
@@ -592,7 +616,14 @@ async function runSeed(db: D1Database): Promise<void> {
 					"SELECT name FROM sqlite_master WHERE type='table' AND name='resource_file_chunks'",
 				)
 				.first<{ name: string }>(),
+			db
+				.prepare(
+					"SELECT name FROM sqlite_master WHERE type='table' AND name='class_attendance'",
+				)
+				.first<{ name: string }>(),
 			db.prepare("SELECT COUNT(avatar_url) AS cnt FROM users").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(approval_status) AS cnt FROM users").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(require_approval) AS cnt FROM batches").first<{ cnt: number }>(),
 		]);
 		if (
 			(bCnt?.cnt ?? 0) > 0 &&
@@ -600,10 +631,13 @@ async function runSeed(db: D1Database): Promise<void> {
 			(cCnt?.cnt ?? 0) >= 25 &&
 			(dCnt?.cnt ?? 0) >= DUAS_SEED.length &&
 			(hCnt?.cnt ?? 0) >= HADITH_SEED.length &&
-			(rCnt?.cnt ?? 0) > 0 &&
+			(rCnt?.cnt ?? 0) >= 3 &&
 			(nCnt?.cnt ?? 0) > 0 &&
 			chunkTbl?.name &&
-			avatarCol !== null
+			attTbl?.name &&
+			avatarCol !== null &&
+			appCol !== null &&
+			reqAppCol !== null
 		) {
 			await migrateLegacySeedHashes(db);
 			seededDone = true;
@@ -614,10 +648,16 @@ async function runSeed(db: D1Database): Promise<void> {
 	}
 
 	await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
-	try {
-		await db.prepare("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''").run();
-	} catch {
-		// Column already exists
+	for (const alterSql of [
+		"ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''",
+		"ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'",
+		"ALTER TABLE batches ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 1",
+	]) {
+		try {
+			await db.prepare(alterSql).run();
+		} catch {
+			// Column already exists
+		}
 	}
 
 	const now = nowBdIso();
@@ -821,6 +861,35 @@ async function runSeed(db: D1Database): Promise<void> {
 					.bind(quizId, ...q),
 			),
 		);
+	}
+
+	const scholarGuides: Array<[string, string, string]> = [
+		[
+			"সকাল-সন্ধ্যার দুআ ও যিকর সংকলন (শায়খ আহমাদুল্লাহ)",
+			"Morning & Evening Duas & Adhkar Guide (Shaykh Ahmadullah)",
+			"হিসনুল মুসলিম ও সহীহ হাদিসের আলোকে শায়খ আহমাদুল্লাহ সংকলিত সকাল-সন্ধ্যার মাসনুন দুআ ও যিকরের পূর্ণাঙ্গ পাঠ ও অর্থ উপরের দোয়া কার্ডগুলোতে অডিওসহ যুক্ত করা হয়েছে। ফজরের পর এবং আসর/মাগরিবের পর নিয়মিত পাঠ করুন।\n\nমূল সূত্র: আস-সুন্নাহ ট্রাস্ট / হিসনুল মুসলিম (তাকবীরে উলা ও দৈনিক আমল চেকলিস্ট আইটেম নং ২)।",
+		],
+		[
+			"বাংলাদেশী প্রখ্যাত আলেমগণের ইসলামিক বই ও বয়ান নির্দেশিকা",
+			"Essential Islamic Books & Lectures by Renowned Bangladeshi Scholars",
+			"শিক্ষার্থীদের ইলমি ও আমলি উন্নতির জন্য প্রখ্যাত বাংলাদেশী আলেমদের নির্ভরযোগ্য কিছু বই ও অধ্যয়ন নির্দেশিকা:\n১. ড. খোন্দকার আব্দুল্লাহ জাহাঙ্গীর (রহ.): 'রাহে বেলায়েত' (মাসনুন দুআ ও যিকির), 'এহইয়াউস সুনান' (সুন্নাতের পুনর্জাগরণ), 'হাদিসের নামে জালিয়াতি'।\n২. শায়খ আহমাদুল্লাহ: 'রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর', আস-সুন্নাহ প্রশ্নোত্তর ও খুতবাহ সংকলন।\n৩. মাওলানা মিজানুর রহমান আজহারী: কুরআনের তাফসীর ও যুবসমাজের চরিত্র গঠন বিষয়ক আলোচনা ও বই ('ম্যাসেজ')।\n\nটিপস: প্রতিদিন দৈনিক আমলের পাশাপাশি কমপক্ষে ১৫ মিনিট বিশুদ্ধ ইসলামি সাহিত্য অধ্যয়ন করুন।",
+		],
+	];
+	const existingResRows = await db.prepare("SELECT title_bn FROM resources").all<{ title_bn: string }>();
+	const existingResTitles = new Set((existingResRows.results ?? []).map((r) => r.title_bn));
+	const adminUserRow = await db
+		.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1")
+		.first<{ id: number }>();
+	const adminIdForGuides = adminUserRow?.id ?? 1;
+	for (const [gBn, gEn, gBody] of scholarGuides) {
+		if (!existingResTitles.has(gBn)) {
+			await db
+				.prepare(
+					"INSERT INTO resources (title_bn, title_en, resource_type, batch_id, content_text, file_name, file_path, created_by, created_at) VALUES (?, ?, 'hadith', NULL, ?, '', '', ?, ?)",
+				)
+				.bind(gBn, gEn, gBody, adminIdForGuides, now)
+				.run();
+		}
 	}
 
 	const noticeCount = await db

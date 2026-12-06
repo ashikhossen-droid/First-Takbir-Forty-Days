@@ -43,6 +43,7 @@ type DbUser = {
 	password_hash?: string;
 	role: string;
 	is_verified: number;
+	approval_status?: string;
 	start_date: string;
 	prayer_times_json: string;
 	avatar_url?: string;
@@ -318,7 +319,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 			if (path === "/api/batches") {
 				const rows = await db
 					.prepare(
-						`SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+						`SELECT b.id, b.name, b.description, b.start_date, b.is_active, b.require_approval,
 						        COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
 						 FROM batches b
 						 LEFT JOIN users u ON u.batch_id = b.id
@@ -327,6 +328,29 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					)
 					.all();
 				return jsonResponse(200, { batches: rows.results ?? [] });
+			}
+
+			if (path === "/api/attendance/today") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const today = todayBdStr();
+				const sess = await db
+					.prepare(
+						`SELECT id, batch_id, session_date FROM class_sessions
+						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+						 ORDER BY id DESC LIMIT 1`,
+					)
+					.bind(today, auth.user.batch_id)
+					.first();
+				const att = await db
+					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
+					.bind(auth.user.id, today)
+					.first();
+				return jsonResponse(200, {
+					today,
+					active_session_exists: Boolean(sess),
+					attendance: att ?? null,
+				});
 			}
 
 			if (path === "/api/me" || path === "/api/auth/me" || path === "/api/profile") {
@@ -757,6 +781,155 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				});
 			}
 
+			if (path === "/api/admin/batches/summary") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const batchRaw = url.searchParams.get("batch_id") || "all";
+				const today = todayBdStr();
+				const startDate = asStr(url.searchParams.get("start_date")) || today;
+				const endDate = asStr(url.searchParams.get("end_date")) || startDate;
+				if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+					return jsonResponse(400, {
+						error: "Dates must be YYYY-MM-DD",
+						error_bn: "সঠিক তারিখ (YYYY-MM-DD) দিন।",
+					});
+				}
+				if (endDate < startDate) {
+					return jsonResponse(400, {
+						error: "end_date must be >= start_date",
+						error_bn: "শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।",
+					});
+				}
+				const ms1 = Date.parse(`${startDate}T00:00:00Z`);
+				const ms2 = Date.parse(`${endDate}T00:00:00Z`);
+				const totalDays = Math.min(120, Math.max(1, Math.round((ms2 - ms1) / 86400000) + 1));
+
+				let stuSql = `
+					SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name
+					FROM users u
+					JOIN batches b ON b.id = u.batch_id
+					WHERE u.role = 'student' AND COALESCE(u.approval_status, 'approved') = 'approved'`;
+				const stuParams: unknown[] = [];
+				if (batchRaw && batchRaw !== "all") {
+					stuSql += " AND u.batch_id = ?";
+					stuParams.push(parseIntStrict(batchRaw, undefined, "batch_id"));
+				}
+				stuSql += " ORDER BY b.id ASC, u.roll ASC";
+				const stuStmt = db.prepare(stuSql);
+				const stuRes = stuParams.length > 0 ? await stuStmt.bind(...stuParams).all() : await stuStmt.all();
+				const stuRows = (stuRes.results ?? []) as Array<{
+					id: number;
+					name: string;
+					roll: string;
+					batch_id: number;
+					batch_name: string;
+				}>;
+
+				const [itemsRes, clRes, prRes] = await Promise.all([
+					db
+						.prepare("SELECT id, title_bn, title_en, category FROM checklist_items ORDER BY id ASC")
+						.all(),
+					db
+						.prepare(
+							`SELECT user_id, item_id, COUNT(DISTINCT log_date) AS done_cnt
+							 FROM checklist_logs
+							 WHERE completed = 1 AND log_date >= ? AND log_date <= ?
+							 GROUP BY user_id, item_id`,
+						)
+						.bind(startDate, endDate)
+						.all<{ user_id: number; item_id: number; done_cnt: number }>(),
+					db
+						.prepare(
+							`SELECT user_id,
+							        COALESCE(SUM(CASE WHEN got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+							        COUNT(*) AS prayers_logged
+							 FROM prayer_logs
+							 WHERE log_date >= ? AND log_date <= ?
+							 GROUP BY user_id`,
+						)
+						.bind(startDate, endDate)
+						.all<{ user_id: number; takbir_count: number; prayers_logged: number }>(),
+				]);
+
+				const items = itemsRes.results ?? [];
+				const clCounts = new Map<number, Record<string, number>>();
+				for (const r of clRes.results ?? []) {
+					let map = clCounts.get(r.user_id);
+					if (!map) {
+						map = {};
+						clCounts.set(r.user_id, map);
+					}
+					map[String(r.item_id)] = Number(r.done_cnt);
+				}
+				const prCounts = new Map<number, { takbir_count: number; prayers_logged: number }>();
+				for (const r of prRes.results ?? []) {
+					prCounts.set(r.user_id, {
+						takbir_count: Number(r.takbir_count),
+						prayers_logged: Number(r.prayers_logged),
+					});
+				}
+				const maxPossible = totalDays * Math.max(1, items.length);
+				const summaryStudents = stuRows.map((st) => {
+					const byItem = clCounts.get(st.id) ?? {};
+					let totalDone = 0;
+					for (const v of Object.values(byItem)) totalDone += v;
+					const pinfo = prCounts.get(st.id) ?? { takbir_count: 0, prayers_logged: 0 };
+					const pct = maxPossible > 0 ? Math.min(100, Math.round((totalDone / maxPossible) * 100)) : 0;
+					return {
+						...st,
+						checklist_by_item: byItem,
+						checklist_total_done: totalDone,
+						takbir_count: pinfo.takbir_count,
+						prayers_logged: pinfo.prayers_logged,
+						pct,
+					};
+				});
+
+				return jsonResponse(200, {
+					batch_id: batchRaw,
+					start_date: startDate,
+					end_date: endDate,
+					total_days: totalDays,
+					items,
+					students: summaryStudents,
+				});
+			}
+
+			if (path === "/api/admin/attendance") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const targetDate = asStr(url.searchParams.get("date")) || todayBdStr();
+				const batchRaw = url.searchParams.get("batch_id") || "all";
+				const sessionsRes = await db
+					.prepare(
+						`SELECT s.*, b.name AS batch_name
+						 FROM class_sessions s
+						 LEFT JOIN batches b ON b.id = s.batch_id
+						 WHERE s.session_date = ? AND s.is_active = 1
+						 ORDER BY s.id DESC`,
+					)
+					.bind(targetDate)
+					.all();
+				let attSql = `
+					SELECT a.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name
+					FROM class_attendance a
+					JOIN users u ON u.id = a.user_id
+					JOIN batches b ON b.id = a.batch_id
+					WHERE a.session_date = ?`;
+				const attParams: unknown[] = [targetDate];
+				if (batchRaw && batchRaw !== "all") {
+					attSql += " AND a.batch_id = ?";
+					attParams.push(parseIntStrict(batchRaw, undefined, "batch_id"));
+				}
+				attSql += " ORDER BY a.check_in_at DESC";
+				const attRes = await db.prepare(attSql).bind(...attParams).all();
+				return jsonResponse(200, {
+					date: targetDate,
+					sessions: sessionsRes.results ?? [],
+					attendance: attRes.results ?? [],
+				});
+			}
+
 			if (path === "/api/admin/students") {
 				const auth = await requireAdmin(request, url, db);
 				if ("error" in auth) return auth.error;
@@ -764,7 +937,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const search = (url.searchParams.get("search") || "").trim().toLowerCase();
 				let query = `
 					SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
-					       u.contact, u.contact_type, u.role, u.start_date, u.created_at,
+					       u.contact, u.contact_type, u.role, COALESCE(u.approval_status, 'approved') AS approval_status,
+					       u.start_date, u.created_at,
 					       COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
 					       COALESCE(COUNT(DISTINCT p.day_number), 0) AS days_logged,
 					       COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed=1), 0) AS checklist_done,
@@ -779,7 +953,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					params.push(parseIntStrict(batchId, undefined, "batch_id"));
 				}
 				query +=
-					" GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC";
+					" GROUP BY u.id ORDER BY CASE WHEN COALESCE(u.approval_status, 'approved')='pending' THEN 0 ELSE 1 END, CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC";
 				const stmt = db.prepare(query);
 				const res = params.length > 0 ? await stmt.bind(...params).all() : await stmt.all();
 				let rows = (res.results ?? []) as Array<Record<string, unknown>>;
@@ -1277,9 +1451,9 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					});
 				}
 				const batch = await db
-					.prepare("SELECT id, name FROM batches WHERE id = ?")
+					.prepare("SELECT id, name, require_approval FROM batches WHERE id = ?")
 					.bind(batchId)
-					.first();
+					.first<{ id: number; name: string; require_approval?: number }>();
 				if (!batch) {
 					return jsonResponse(400, {
 						error: "Invalid batch",
@@ -1297,29 +1471,51 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					isha: "19:30",
 				});
 				const pwHash = await hashPassword(password);
+				const reqApproval = Number(batch.require_approval ?? 1) !== 0;
+				const approvalStatus = reqApproval ? "pending" : "approved";
 				await db
 					.prepare("UPDATE otp_verifications SET verified = 1 WHERE id = ?")
 					.bind(otpRow.id)
 					.run();
 				const userInsert = await db
 					.prepare(
-						`INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, start_date, prayer_times_json, created_at)
-						 VALUES (?, ?, ?, ?, ?, ?, 'student', 1, ?, ?, ?)`,
+						`INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, approval_status, start_date, prayer_times_json, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?, 'student', 1, ?, ?, ?, ?)`,
 					)
-					.bind(name, roll, batchId, contact, contactType, pwHash, today, defaultTimes, now)
+					.bind(
+						name,
+						roll,
+						batchId,
+						contact,
+						contactType,
+						pwHash,
+						approvalStatus,
+						today,
+						defaultTimes,
+						now,
+					)
 					.run();
 				const userId = userInsert.meta.last_row_id;
-				const token = randomHex(32);
-				await db
-					.prepare("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)")
-					.bind(token, userId, now)
-					.run();
 				const userRow = await db
 					.prepare(
 						"SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.id = ?",
 					)
 					.bind(userId)
 					.first<DbUser>();
+				if (reqApproval) {
+					return jsonResponse(201, {
+						ok: true,
+						pending: true,
+						message_bn: "রেজিস্ট্রেশন সফল! অ্যাডমিনের অনুমোদনের পর আপনি লগইন করতে পারবেন।",
+						message_en: "Registered! Your account is awaiting Admin approval before login.",
+						user: userRow ? sanitizeUser(userRow) : null,
+					});
+				}
+				const token = randomHex(32);
+				await db
+					.prepare("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)")
+					.bind(token, userId, now)
+					.run();
 				return jsonResponse(201, {
 					token,
 					user: userRow ? sanitizeUser(userRow) : null,
@@ -1339,6 +1535,19 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					return jsonResponse(401, {
 						error: "Invalid credentials",
 						error_bn: "জিমেইল/মোবাইল অথবা পাসওয়ার্ড সঠিক নয়।",
+					});
+				}
+				const appStatus = userRow.approval_status || "approved";
+				if (appStatus === "pending") {
+					return jsonResponse(403, {
+						error: "Account pending admin approval",
+						error_bn: "আপনার অ্যাকাউন্টটি অ্যাডমিনের অনুমোদনের অপেক্ষায় রয়েছে।",
+					});
+				}
+				if (appStatus === "rejected") {
+					return jsonResponse(403, {
+						error: "Account registration was rejected",
+						error_bn: "আপনার নিবন্ধন আবেদনটি অনুমোদিত হয়নি।",
 					});
 				}
 				const token = randomHex(32);
@@ -1441,6 +1650,166 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					.bind(pwHash, auth.user.id)
 					.run();
 				return jsonResponse(200, { ok: true });
+			}
+
+			if (path === "/api/attendance/check-in") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const code = asStr(data.access_code).toUpperCase();
+				const today = todayBdStr();
+				if (!code) {
+					return jsonResponse(400, {
+						error: "Class access code required",
+						error_bn: "ক্লাসরুম হাজিরা কোড লিখুন।",
+					});
+				}
+				const sess = await db
+					.prepare(
+						`SELECT * FROM class_sessions
+						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+						 ORDER BY id DESC LIMIT 1`,
+					)
+					.bind(today, auth.user.batch_id)
+					.first<{ id: number; access_code: string }>();
+				if (!sess || sess.access_code.toUpperCase() !== code) {
+					return jsonResponse(403, {
+						error: "Invalid or inactive classroom code",
+						error_bn: "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
+					});
+				}
+				const now = nowBdIso();
+				const ip =
+					request.headers.get("CF-Connecting-IP") ||
+					request.headers.get("X-Forwarded-For") ||
+					"";
+				const ua = (request.headers.get("User-Agent") || "").slice(0, 180);
+				await db
+					.prepare(
+						`INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent)
+						 VALUES (?, ?, ?, ?, ?, ?, ?)
+						 ON CONFLICT(user_id, session_date) DO UPDATE SET
+						     verified_code = excluded.verified_code,
+						     ip_address = excluded.ip_address`,
+					)
+					.bind(auth.user.id, auth.user.batch_id, today, now, code, ip, ua)
+					.run();
+				const att = await db
+					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
+					.bind(auth.user.id, today)
+					.first();
+				return jsonResponse(200, { ok: true, attendance: att });
+			}
+
+			if (path === "/api/attendance/check-out") {
+				const auth = await requireUser(request, url, db);
+				if ("error" in auth) return auth.error;
+				const code = asStr(data.access_code).toUpperCase();
+				const today = todayBdStr();
+				const att = await db
+					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
+					.bind(auth.user.id, today)
+					.first<{ id: number; verified_code: string }>();
+				if (!att) {
+					return jsonResponse(400, {
+						error: "Check-in required first",
+						error_bn: "আগে ক্লাসে প্রবেশ (Check-In) রেকর্ড করুন।",
+					});
+				}
+				const sess = await db
+					.prepare(
+						`SELECT * FROM class_sessions
+						 WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+						 ORDER BY id DESC LIMIT 1`,
+					)
+					.bind(today, auth.user.batch_id)
+					.first<{ id: number; access_code: string }>();
+				if (sess && (!code || sess.access_code.toUpperCase() !== code)) {
+					return jsonResponse(403, {
+						error: "Active classroom code required for Check-Out",
+						error_bn: "ক্লাস শেষে প্রস্থানের জন্য বর্তমান ক্লাসরুম কোড দিন।",
+					});
+				}
+				await db
+					.prepare("UPDATE class_attendance SET check_out_at = ?, verified_code = ? WHERE id = ?")
+					.bind(nowBdIso(), `${att.verified_code}->${code || att.verified_code}`, att.id)
+					.run();
+				const updated = await db
+					.prepare("SELECT * FROM class_attendance WHERE id = ?")
+					.bind(att.id)
+					.first();
+				return jsonResponse(200, { ok: true, attendance: updated });
+			}
+
+			if (path === "/api/admin/attendance/session") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const rawBid = data.batch_id;
+				const batchRaw = rawBid === null || rawBid === undefined ? "" : asStr(rawBid);
+				const batchId =
+					batchRaw && batchRaw !== "all" ? parseIntStrict(batchRaw, undefined, "batch_id") : null;
+				const sessionDate = asStr(data.session_date) || todayBdStr();
+				const accessCode = asStr(data.access_code).toUpperCase() || randomOtp6().slice(0, 4);
+				if (batchId === null) {
+					await db
+						.prepare("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL")
+						.bind(sessionDate)
+						.run();
+				} else {
+					await db
+						.prepare("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id = ?")
+						.bind(sessionDate, batchId)
+						.run();
+				}
+				const ins = await db
+					.prepare(
+						"INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+					)
+					.bind(batchId, sessionDate, accessCode, auth.user.id, nowBdIso())
+					.run();
+				return jsonResponse(201, {
+					id: ins.meta.last_row_id,
+					batch_id: batchId,
+					session_date: sessionDate,
+					access_code: accessCode,
+				});
+			}
+
+			if (path.startsWith("/api/admin/batches/") && path.endsWith("/settings")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const bid = parseIntStrict(parts[3], undefined, "batch_id");
+				const reqApp = data.require_approval ? 1 : 0;
+				const upd = await db
+					.prepare("UPDATE batches SET require_approval = ? WHERE id = ?")
+					.bind(reqApp, bid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Batch not found" });
+				}
+				return jsonResponse(200, { ok: true, require_approval: reqApp });
+			}
+
+			if (path.startsWith("/api/admin/students/") && path.endsWith("/approval")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				const sid = parseIntStrict(parts[3], undefined, "student_id");
+				const status = asStr(data.status);
+				if (!["approved", "rejected", "pending"].includes(status)) {
+					return jsonResponse(400, { error: "Invalid status" });
+				}
+				const upd = await db
+					.prepare("UPDATE users SET approval_status = ? WHERE id = ? AND role = 'student'")
+					.bind(status, sid)
+					.run();
+				if (upd.meta.changes === 0) {
+					return jsonResponse(404, { error: "Student not found" });
+				}
+				if (status !== "approved") {
+					await db.prepare("DELETE FROM sessions WHERE user_id = ?").bind(sid).run();
+				}
+				return jsonResponse(200, { ok: true, approval_status: status });
 			}
 
 			if (path === "/api/settings/prayer-times") {

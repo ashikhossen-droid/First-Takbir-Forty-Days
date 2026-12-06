@@ -289,6 +289,7 @@ def init_db() -> None:
             description TEXT DEFAULT '',
             start_date TEXT DEFAULT '',
             is_active INTEGER DEFAULT 1,
+            require_approval INTEGER NOT NULL DEFAULT 1,
             created_at TEXT NOT NULL
         );
 
@@ -302,6 +303,7 @@ def init_db() -> None:
             password_hash TEXT NOT NULL,
             role TEXT NOT NULL DEFAULT 'student',
             is_verified INTEGER NOT NULL DEFAULT 1,
+            approval_status TEXT NOT NULL DEFAULT 'approved',
             start_date TEXT NOT NULL,
             prayer_times_json TEXT DEFAULT '{}',
             avatar_url TEXT DEFAULT '',
@@ -491,13 +493,42 @@ def init_db() -> None:
             source_bn TEXT NOT NULL,
             source_en TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS class_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            batch_id INTEGER DEFAULT NULL,
+            session_date TEXT NOT NULL,
+            access_code TEXT NOT NULL,
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_by INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS class_attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            batch_id INTEGER NOT NULL,
+            session_date TEXT NOT NULL,
+            check_in_at TEXT NOT NULL,
+            check_out_at TEXT DEFAULT '',
+            verified_code TEXT DEFAULT '',
+            ip_address TEXT DEFAULT '',
+            user_agent TEXT DEFAULT '',
+            UNIQUE(user_id, session_date),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
         """
     )
 
     # Safe column migrations for existing DBs
+    batch_cols = {r[1] for r in cur.execute("PRAGMA table_info(batches)").fetchall()}
+    if "require_approval" not in batch_cols:
+        cur.execute("ALTER TABLE batches ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 1")
     user_cols = {r[1] for r in cur.execute("PRAGMA table_info(users)").fetchall()}
     if "is_verified" not in user_cols:
         cur.execute("ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 1")
+    if "approval_status" not in user_cols:
+        cur.execute("ALTER TABLE users ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'")
     if "avatar_url" not in user_cols:
         cur.execute("ALTER TABLE users ADD COLUMN avatar_url TEXT DEFAULT ''")
     prayer_cols = {r[1] for r in cur.execute("PRAGMA table_info(prayer_logs)").fetchall()}
@@ -657,6 +688,31 @@ def init_db() -> None:
             """,
             sample_qs,
         )
+
+    scholar_guides = [
+        (
+            "সকাল-সন্ধ্যার দুআ ও যিকর সংকলন (শায়খ আহমাদুল্লাহ)",
+            "Morning & Evening Duas & Adhkar Guide (Shaykh Ahmadullah)",
+            "হিসনুল মুসলিম ও সহীহ হাদিসের আলোকে শায়খ আহমাদুল্লাহ সংকলিত সকাল-সন্ধ্যার মাসনুন দুআ ও যিকরের পূর্ণাঙ্গ পাঠ ও অর্থ উপরের দোয়া কার্ডগুলোতে অডিওসহ যুক্ত করা হয়েছে। ফজরের পর এবং আসর/মাগরিবের পর নিয়মিত পাঠ করুন।\n\nমূল সূত্র: আস-সুন্নাহ ট্রাস্ট / হিসনুল মুসলিম (তাকবীরে উলা ও দৈনিক আমল চেকলিস্ট আইটেম নং ২)।",
+        ),
+        (
+            "বাংলাদেশী প্রখ্যাত আলেমগণের ইসলামিক বই ও বয়ান নির্দেশিকা",
+            "Essential Islamic Books & Lectures by Renowned Bangladeshi Scholars",
+            "শিক্ষার্থীদের ইলমি ও আমলি উন্নতির জন্য প্রখ্যাত বাংলাদেশী আলেমদের নির্ভরযোগ্য কিছু বই ও অধ্যয়ন নির্দেশিকা:\n১. ড. খোন্দকার আব্দুল্লাহ জাহাঙ্গীর (রহ.): 'রাহে বেলায়েত' (মাসনুন দুআ ও যিকির), 'এহইয়াউস সুনান' (সুন্নাতের পুনর্জাগরণ), 'হাদিসের নামে জালিয়াতি'।\n২. শায়খ আহমাদুল্লাহ: 'রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর', আস-সুন্নাহ প্রশ্নোত্তর ও খুতবাহ সংকলন।\n৩. মাওলানা মিজানুর রহমান আজহারী: কুরআনের তাফসীর ও যুবসমাজের চরিত্র গঠন বিষয়ক আলোচনা ও বই ('ম্যাসেজ')।\n\nটিপস: প্রতিদিন দৈনিক আমলের পাশাপাশি কমপক্ষে ১৫ মিনিট বিশুদ্ধ ইসলামি সাহিত্য অধ্যয়ন করুন।",
+        ),
+    ]
+    admin_row = cur.execute("SELECT id FROM users WHERE role='admin' LIMIT 1").fetchone()
+    if admin_row:
+        existing_res_titles = {r[0] for r in cur.execute("SELECT title_bn FROM resources").fetchall()}
+        for g_bn, g_en, g_body in scholar_guides:
+            if g_bn not in existing_res_titles:
+                cur.execute(
+                    """
+                    INSERT INTO resources (title_bn, title_en, resource_type, batch_id, content_text, file_name, file_path, created_by, created_at)
+                    VALUES (?, ?, 'hadith', NULL, ?, '', '', ?, ?)
+                    """,
+                    (g_bn, g_en, g_body, admin_row[0], now_bd_iso()),
+                )
 
     if cur.execute("SELECT COUNT(*) FROM notices").fetchone()[0] == 0:
         cur.execute(

@@ -189,9 +189,42 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 			},
 		});
 		expect(reg.status).toBe(201);
-		const sToken = (reg.data as { token: string }).token;
+		const regData = reg.data as { pending?: boolean; token?: string; user: { id: number } };
+		expect(regData.pending).toBe(true);
+		expect(regData.token).toBeUndefined();
 
-		// Register second student (promoted to scholar later) and batch 2 student with CSV injection name
+		// Unapproved user cannot log in yet
+		expect(
+			(
+				await apiJson("/api/auth/login", {
+					method: "POST",
+					body: { contact: "tariqul@gmail.com", password: "secret" },
+				})
+			).status,
+		).toBe(403);
+
+		const admPre = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "admin@firsttakbir.org", password: "admin123" },
+		});
+		const preAToken = (admPre.data as { token: string }).token;
+		expect(
+			(
+				await apiJson(`/api/admin/students/${regData.user.id}/approval`, {
+					method: "POST",
+					token: preAToken,
+					body: { status: "approved" },
+				})
+			).status,
+		).toBe(200);
+		const sLoginAfterApp = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "tariqul@gmail.com", password: "secret" },
+		});
+		expect(sLoginAfterApp.status).toBe(200);
+		const sToken = (sLoginAfterApp.data as { token: string }).token;
+
+		// Register second student (promoted to scholar later) and approve
 		const otp2 = await apiJson("/api/auth/send-otp", {
 			method: "POST",
 			body: { contact: "scholar@gmail.com" },
@@ -209,8 +242,31 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		});
 		expect(reg2.status).toBe(201);
 		const scholarUid = (reg2.data as { user: { id: number } }).user.id;
-		const scholarToken = (reg2.data as { token: string }).token;
+		expect(
+			(
+				await apiJson(`/api/admin/students/${scholarUid}/approval`, {
+					method: "POST",
+					token: preAToken,
+					body: { status: "approved" },
+				})
+			).status,
+		).toBe(200);
+		const schLogin = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "scholar@gmail.com", password: "secret" },
+		});
+		const scholarToken = (schLogin.data as { token: string }).token;
 
+		// Disable approval requirement on batch 2 so auto-approval issues token immediately
+		expect(
+			(
+				await apiJson(`/api/admin/batches/${batch2Id}/settings`, {
+					method: "POST",
+					token: preAToken,
+					body: { require_approval: 0 },
+				})
+			).status,
+		).toBe(200);
 		const otp3 = await apiJson("/api/auth/send-otp", {
 			method: "POST",
 			body: { contact: "01811-223344" },
@@ -228,6 +284,7 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		});
 		expect(reg3.status).toBe(201);
 		const b2Token = (reg3.data as { token: string }).token;
+		expect(b2Token).toBeTruthy();
 
 		// 5. Prayer log + lock + server-side got_first_takbir + validation
 		const prayRes = await apiJson("/api/prayers/log", {
@@ -966,6 +1023,87 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		const sResAfter = await apiJson("/api/resources", { token: sToken3 });
 		expect((sResAfter.data as { resources: Array<{ id: number }> }).resources.some((r) => r.id === b3Id)).toBe(true);
 		expect((await apiJson(`/api/admin/resources/${b3Id}`, { method: "DELETE", token: aToken })).status).toBe(200);
+
+		// 13. Batch Date-Range Summary Matrix, Qur'an Class Attendance Check-In/Out, and Scholar Guides
+		const healthNow = await apiJson("/api/health");
+		const todayStr = (healthNow.data as { today: string }).today;
+		const bSumRes = await apiJson(
+			`/api/admin/batches/summary?batch_id=${batch1Id}&start_date=${todayStr}&end_date=${todayStr}`,
+			{ token: aToken },
+		);
+		expect(bSumRes.status).toBe(200);
+		expect((bSumRes.data as { items: unknown[]; students: Array<{ id: number }> }).items.length).toBe(25);
+		expect((bSumRes.data as { students: Array<{ id: number }> }).students.some((s) => s.id === sid)).toBe(true);
+		expect(
+			(
+				await apiJson(
+					`/api/admin/batches/summary?batch_id=${batch1Id}&start_date=2026-12-10&end_date=2026-12-01`,
+					{ token: aToken },
+				)
+			).status,
+		).toBe(400);
+
+		const sess1 = await apiJson("/api/admin/attendance/session", {
+			method: "POST",
+			token: aToken,
+			body: { batch_id: batch1Id, access_code: "4821" },
+		});
+		expect(sess1.status).toBe(201);
+		expect(
+			(
+				await apiJson("/api/attendance/check-in", {
+					method: "POST",
+					token: sToken3,
+					body: { access_code: "9999" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/attendance/check-in", {
+					method: "POST",
+					token: sToken3,
+					body: { access_code: "4821" },
+				})
+			).status,
+		).toBe(200);
+		expect(
+			(
+				await apiJson("/api/admin/attendance/session", {
+					method: "POST",
+					token: aToken,
+					body: { batch_id: batch1Id, access_code: "7799" },
+				})
+			).status,
+		).toBe(201);
+		expect(
+			(
+				await apiJson("/api/attendance/check-out", {
+					method: "POST",
+					token: sToken3,
+					body: { access_code: "4821" },
+				})
+			).status,
+		).toBe(403);
+		expect(
+			(
+				await apiJson("/api/attendance/check-out", {
+					method: "POST",
+					token: sToken3,
+					body: { access_code: "7799" },
+				})
+			).status,
+		).toBe(200);
+		const attAdminList = await apiJson(`/api/admin/attendance?batch_id=${batch1Id}`, { token: aToken });
+		expect(attAdminList.status).toBe(200);
+		expect((attAdminList.data as { attendance: unknown[] }).attendance.length).toBeGreaterThanOrEqual(1);
+
+		const allStuRes = await apiJson("/api/resources", { token: sToken3 });
+		expect(
+			(allStuRes.data as { resources: Array<{ title_bn: string }> }).resources.some((r) =>
+				r.title_bn.includes("শায়খ আহমাদুল্লাহ"),
+			),
+		).toBe(true);
 
 		expect(
 			(await apiJson(`/api/admin/students/${sid}/reset-data`, { method: "POST", token: aToken, body: {} }))

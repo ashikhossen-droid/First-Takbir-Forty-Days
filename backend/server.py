@@ -383,7 +383,7 @@ class AppHandler(BaseHTTPRequestHandler):
             if path == "/api/batches":
                 rows = conn.execute(
                     """
-                    SELECT b.id, b.name, b.description, b.start_date, b.is_active,
+                    SELECT b.id, b.name, b.description, b.start_date, b.is_active, b.require_approval,
                            COUNT(CASE WHEN u.role='student' THEN 1 END) AS student_count
                     FROM batches b
                     LEFT JOIN users u ON u.batch_id = b.id
@@ -392,6 +392,33 @@ class AppHandler(BaseHTTPRequestHandler):
                     """
                 ).fetchall()
                 self.send_json(200, {"batches": [dict(r) for r in rows]})
+                return
+
+            if path == "/api/attendance/today":
+                user = self.require_user(conn)
+                if not user:
+                    return
+                today = today_bd_str()
+                sess = conn.execute(
+                    """
+                    SELECT id, batch_id, session_date FROM class_sessions
+                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (today, user["batch_id"]),
+                ).fetchone()
+                att = conn.execute(
+                    "SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?",
+                    (user["id"], today),
+                ).fetchone()
+                self.send_json(
+                    200,
+                    {
+                        "today": today,
+                        "active_session_exists": bool(sess),
+                        "attendance": dict(att) if att else None,
+                    },
+                )
                 return
 
             if path in ("/api/me", "/api/profile"):
@@ -728,6 +755,130 @@ class AppHandler(BaseHTTPRequestHandler):
                 )
                 return
 
+            if path == "/api/admin/batches/summary":
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                batch_raw = qs.get("batch_id", ["all"])[0]
+                today = today_bd_str()
+                start_date = as_str(qs.get("start_date", [today])[0]) or today
+                end_date = as_str(qs.get("end_date", [start_date])[0]) or start_date
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", start_date) or not re.match(r"^\d{4}-\d{2}-\d{2}$", end_date):
+                    self.send_json(400, {"error": "Dates must be YYYY-MM-DD", "error_bn": "সঠিক তারিখ (YYYY-MM-DD) দিন।"})
+                    return
+                if end_date < start_date:
+                    self.send_json(400, {"error": "end_date must be >= start_date", "error_bn": "শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।"})
+                    return
+                d1 = datetime.strptime(start_date, "%Y-%m-%d").date()
+                d2 = datetime.strptime(end_date, "%Y-%m-%d").date()
+                total_days = min(120, max(1, (d2 - d1).days + 1))
+
+                stu_sql = """
+                    SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name
+                    FROM users u
+                    JOIN batches b ON b.id = u.batch_id
+                    WHERE u.role = 'student' AND COALESCE(u.approval_status, 'approved') = 'approved'
+                """
+                stu_params = []
+                if batch_raw and batch_raw != "all":
+                    stu_sql += " AND u.batch_id = ?"
+                    stu_params.append(parse_int(batch_raw, field_name="batch_id"))
+                stu_sql += " ORDER BY b.id ASC, u.roll ASC"
+                stu_rows = [dict(r) for r in conn.execute(stu_sql, stu_params).fetchall()]
+                items = [dict(i) for i in conn.execute("SELECT id, title_bn, title_en, category FROM checklist_items ORDER BY id ASC").fetchall()]
+
+                cl_counts = {}
+                cl_rows = conn.execute(
+                    """
+                    SELECT user_id, item_id, COUNT(DISTINCT log_date) AS done_cnt
+                    FROM checklist_logs
+                    WHERE completed = 1 AND log_date >= ? AND log_date <= ?
+                    GROUP BY user_id, item_id
+                    """,
+                    (start_date, end_date),
+                ).fetchall()
+                for r in cl_rows:
+                    cl_counts.setdefault(r["user_id"], {})[str(r["item_id"])] = r["done_cnt"]
+
+                pr_counts = {}
+                pr_rows = conn.execute(
+                    """
+                    SELECT user_id,
+                           COALESCE(SUM(CASE WHEN got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
+                           COUNT(*) AS prayers_logged
+                    FROM prayer_logs
+                    WHERE log_date >= ? AND log_date <= ?
+                    GROUP BY user_id
+                    """,
+                    (start_date, end_date),
+                ).fetchall()
+                for r in pr_rows:
+                    pr_counts[r["user_id"]] = {"takbir_count": r["takbir_count"], "prayers_logged": r["prayers_logged"]}
+
+                max_possible = total_days * max(1, len(items))
+                summary_students = []
+                for st_row in stu_rows:
+                    sid = st_row["id"]
+                    by_item = cl_counts.get(sid, {})
+                    total_done = sum(by_item.values())
+                    pinfo = pr_counts.get(sid, {"takbir_count": 0, "prayers_logged": 0})
+                    pct = round((total_done / max_possible) * 100) if max_possible else 0
+                    summary_students.append({
+                        **st_row,
+                        "checklist_by_item": by_item,
+                        "checklist_total_done": total_done,
+                        "takbir_count": pinfo["takbir_count"],
+                        "prayers_logged": pinfo["prayers_logged"],
+                        "pct": min(100, pct),
+                    })
+                self.send_json(
+                    200,
+                    {
+                        "batch_id": batch_raw,
+                        "start_date": start_date,
+                        "end_date": end_date,
+                        "total_days": total_days,
+                        "items": items,
+                        "students": summary_students,
+                    },
+                )
+                return
+
+            if path == "/api/admin/attendance":
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                target_date = as_str(qs.get("date", [today_bd_str()])[0]) or today_bd_str()
+                batch_raw = qs.get("batch_id", ["all"])[0]
+                sessions = [
+                    dict(r)
+                    for r in conn.execute(
+                        """
+                        SELECT s.*, b.name AS batch_name
+                        FROM class_sessions s
+                        LEFT JOIN batches b ON b.id = s.batch_id
+                        WHERE s.session_date = ? AND s.is_active = 1
+                        ORDER BY s.id DESC
+                        """,
+                        (target_date,),
+                    ).fetchall()
+                ]
+                att_sql = """
+                    SELECT a.*, u.name AS student_name, u.roll AS student_roll, b.name AS batch_name
+                    FROM class_attendance a
+                    JOIN users u ON u.id = a.user_id
+                    JOIN batches b ON b.id = a.batch_id
+                    WHERE a.session_date = ?
+                """
+                att_params = [target_date]
+                if batch_raw and batch_raw != "all":
+                    att_sql += " AND a.batch_id = ?"
+                    att_params.append(parse_int(batch_raw, field_name="batch_id"))
+                att_sql += " ORDER BY a.check_in_at DESC"
+                rows = [dict(r) for r in conn.execute(att_sql, att_params).fetchall()]
+                self.send_json(200, {"date": target_date, "sessions": sessions, "attendance": rows})
+                return
+
             if path == "/api/admin/students":
                 admin = self.require_admin(conn)
                 if not admin:
@@ -736,7 +887,8 @@ class AppHandler(BaseHTTPRequestHandler):
                 search = qs.get("search", [""])[0].strip().lower()
                 query = """
                     SELECT u.id, u.name, u.roll, u.batch_id, b.name AS batch_name,
-                           u.contact, u.contact_type, u.role, u.start_date, u.created_at,
+                           u.contact, u.contact_type, u.role, COALESCE(u.approval_status, 'approved') AS approval_status,
+                           u.start_date, u.created_at,
                            COALESCE(SUM(CASE WHEN p.got_first_takbir=1 THEN 1 ELSE 0 END), 0) AS takbir_count,
                            COALESCE(COUNT(DISTINCT p.day_number), 0) AS days_logged,
                            COALESCE((SELECT COUNT(*) FROM checklist_logs c WHERE c.user_id = u.id AND c.completed=1), 0) AS checklist_done,
@@ -750,7 +902,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 if batch_id and batch_id != "all":
                     query += " AND u.batch_id = ?"
                     params.append(parse_int(batch_id, field_name="batch_id"))
-                query += " GROUP BY u.id ORDER BY CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC"
+                query += " GROUP BY u.id ORDER BY CASE WHEN COALESCE(u.approval_status, 'approved')='pending' THEN 0 ELSE 1 END, CASE WHEN u.role='student' THEN 0 ELSE 1 END, b.id ASC, u.roll ASC"
                 rows = [dict(r) for r in conn.execute(query, params).fetchall()]
                 if search:
                     rows = [
@@ -1221,7 +1373,7 @@ class AppHandler(BaseHTTPRequestHandler):
                         },
                     )
                     return
-                batch = conn.execute("SELECT id, name FROM batches WHERE id = ?", (batch_id,)).fetchone()
+                batch = conn.execute("SELECT id, name, require_approval FROM batches WHERE id = ?", (batch_id,)).fetchone()
                 if not batch:
                     self.send_json(400, {"error": "Invalid batch", "error_bn": "সঠিক ব্যাচ নির্বাচন করুন।"})
                     return
@@ -1230,18 +1382,17 @@ class AppHandler(BaseHTTPRequestHandler):
                 default_times = json.dumps(
                     {"fajr": "05:15", "dhuhr": "13:15", "asr": "16:15", "maghrib": "17:25", "isha": "19:30"}
                 )
+                req_approval = bool(batch["require_approval"])
+                approval_status = "pending" if req_approval else "approved"
                 conn.execute("UPDATE otp_verifications SET verified = 1 WHERE id = ?", (otp_row["id"],))
                 cur = conn.execute(
                     """
-                    INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, start_date, prayer_times_json, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, 'student', 1, ?, ?, ?)
+                    INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, approval_status, start_date, prayer_times_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, 'student', 1, ?, ?, ?, ?)
                     """,
-                    (name, roll, batch_id, contact, contact_type, hash_password(password), today, default_times, now),
+                    (name, roll, batch_id, contact, contact_type, hash_password(password), approval_status, today, default_times, now),
                 )
                 user_id = cur.lastrowid
-                token = secrets.token_hex(32)
-                conn.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user_id, now))
-                conn.commit()
                 user_row = conn.execute(
                     "SELECT u.*, b.name AS batch_name FROM users u JOIN batches b ON b.id = u.batch_id WHERE u.id = ?",
                     (user_id,),
@@ -1249,6 +1400,22 @@ class AppHandler(BaseHTTPRequestHandler):
                 u = dict(user_row)
                 u.pop("password_hash", None)
                 u["prayer_times"] = json.loads(u.get("prayer_times_json") or "{}")
+                if req_approval:
+                    conn.commit()
+                    self.send_json(
+                        201,
+                        {
+                            "ok": True,
+                            "pending": True,
+                            "message_bn": "রেজিস্ট্রেশন সফল! অ্যাডমিনের অনুমোদনের পর আপনি লগইন করতে পারবেন।",
+                            "message_en": "Registered! Your account is awaiting Admin approval before login.",
+                            "user": u,
+                        },
+                    )
+                    return
+                token = secrets.token_hex(32)
+                conn.execute("INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)", (token, user_id, now))
+                conn.commit()
                 self.send_json(201, {"token": token, "user": u})
                 return
 
@@ -1265,6 +1432,25 @@ class AppHandler(BaseHTTPRequestHandler):
                         {
                             "error": "Invalid credentials",
                             "error_bn": "জিমেইল/মোবাইল অথবা পাসওয়ার্ড সঠিক নয়।",
+                        },
+                    )
+                    return
+                app_status = user_row["approval_status"] if "approval_status" in user_row.keys() else "approved"
+                if app_status == "pending":
+                    self.send_json(
+                        403,
+                        {
+                            "error": "Account pending admin approval",
+                            "error_bn": "আপনার অ্যাকাউন্টটি অ্যাডমিনের অনুমোদনের অপেক্ষায় রয়েছে।",
+                        },
+                    )
+                    return
+                if app_status == "rejected":
+                    self.send_json(
+                        403,
+                        {
+                            "error": "Account registration was rejected",
+                            "error_bn": "আপনার নিবন্ধন আবেদনটি অনুমোদিত হয়নি।",
                         },
                     )
                     return
@@ -1368,6 +1554,141 @@ class AppHandler(BaseHTTPRequestHandler):
                 conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), user["id"]))
                 conn.commit()
                 self.send_json(200, {"ok": True})
+                return
+
+            if path == "/api/attendance/check-in":
+                user = self.require_user(conn)
+                if not user:
+                    return
+                code = as_str(data.get("access_code")).upper()
+                today = today_bd_str()
+                if not code:
+                    self.send_json(400, {"error": "Class access code required", "error_bn": "ক্লাসরুম হাজিরা কোড লিখুন।"})
+                    return
+                sess = conn.execute(
+                    """
+                    SELECT * FROM class_sessions
+                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (today, user["batch_id"]),
+                ).fetchone()
+                if not sess or sess["access_code"].upper() != code:
+                    self.send_json(
+                        403,
+                        {
+                            "error": "Invalid or inactive classroom code",
+                            "error_bn": "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
+                        },
+                    )
+                    return
+                now = now_bd_iso()
+                client_ip = self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")
+                ua = (self.headers.get("User-Agent") or "")[:180]
+                conn.execute(
+                    """
+                    INSERT INTO class_attendance (user_id, batch_id, session_date, check_in_at, verified_code, ip_address, user_agent)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, session_date) DO UPDATE SET
+                        verified_code = excluded.verified_code,
+                        ip_address = excluded.ip_address
+                    """,
+                    (user["id"], user["batch_id"], today, now, code, client_ip, ua),
+                )
+                conn.commit()
+                att = conn.execute("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?", (user["id"], today)).fetchone()
+                self.send_json(200, {"ok": True, "attendance": dict(att)})
+                return
+
+            if path == "/api/attendance/check-out":
+                user = self.require_user(conn)
+                if not user:
+                    return
+                code = as_str(data.get("access_code")).upper()
+                today = today_bd_str()
+                att = conn.execute("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?", (user["id"], today)).fetchone()
+                if not att:
+                    self.send_json(400, {"error": "Check-in required first", "error_bn": "আগে ক্লাসে প্রবেশ (Check-In) রেকর্ড করুন।"})
+                    return
+                sess = conn.execute(
+                    """
+                    SELECT * FROM class_sessions
+                    WHERE session_date = ? AND is_active = 1 AND (batch_id IS NULL OR batch_id = ?)
+                    ORDER BY id DESC LIMIT 1
+                    """,
+                    (today, user["batch_id"]),
+                ).fetchone()
+                if sess and (not code or sess["access_code"].upper() != code):
+                    self.send_json(
+                        403,
+                        {
+                            "error": "Active classroom code required for Check-Out",
+                            "error_bn": "ক্লাস শেষে প্রস্থানের জন্য বর্তমান ক্লাসরুম কোড দিন।",
+                        },
+                    )
+                    return
+                now = now_bd_iso()
+                conn.execute("UPDATE class_attendance SET check_out_at = ?, verified_code = ? WHERE id = ?", (now, f"{att['verified_code']}->{code or att['verified_code']}", att["id"]))
+                conn.commit()
+                updated = conn.execute("SELECT * FROM class_attendance WHERE id = ?", (att["id"],)).fetchone()
+                self.send_json(200, {"ok": True, "attendance": dict(updated)})
+                return
+
+            if path == "/api/admin/attendance/session":
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                raw_bid = data.get("batch_id")
+                batch_raw = "" if raw_bid is None else as_str(raw_bid)
+                batch_id = parse_int(batch_raw, field_name="batch_id") if batch_raw and batch_raw != "all" else None
+                session_date = as_str(data.get("session_date")) or today_bd_str()
+                access_code = as_str(data.get("access_code")).upper() or f"{secrets.randbelow(9000) + 1000}"
+                if batch_id is None:
+                    conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL", (session_date,))
+                else:
+                    conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id = ?", (session_date, batch_id))
+                now = now_bd_iso()
+                cur = conn.execute(
+                    "INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
+                    (batch_id, session_date, access_code, admin["id"], now),
+                )
+                conn.commit()
+                self.send_json(201, {"id": cur.lastrowid, "batch_id": batch_id, "session_date": session_date, "access_code": access_code})
+                return
+
+            if path.startswith("/api/admin/batches/") and path.endswith("/settings"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                bid = parse_int(parts[3], field_name="batch_id")
+                req_app = 1 if data.get("require_approval") else 0
+                cur = conn.execute("UPDATE batches SET require_approval = ? WHERE id = ?", (req_app, bid))
+                if cur.rowcount == 0:
+                    self.send_json(404, {"error": "Batch not found"})
+                    return
+                conn.commit()
+                self.send_json(200, {"ok": True, "require_approval": req_app})
+                return
+
+            if path.startswith("/api/admin/students/") and path.endswith("/approval"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                sid = parse_int(parts[3], field_name="student_id")
+                status = as_str(data.get("status"))
+                if status not in ("approved", "rejected", "pending"):
+                    self.send_json(400, {"error": "Invalid status"})
+                    return
+                cur = conn.execute("UPDATE users SET approval_status = ? WHERE id = ? AND role = 'student'", (status, sid))
+                if cur.rowcount == 0:
+                    self.send_json(404, {"error": "Student not found"})
+                    return
+                if status != "approved":
+                    conn.execute("DELETE FROM sessions WHERE user_id = ?", (sid,))
+                conn.commit()
+                self.send_json(200, {"ok": True, "approval_status": status})
                 return
 
             if path == "/api/settings/prayer-times":

@@ -21,7 +21,14 @@
     resources: [],
     quizAttempts: [],
     qa: [],
+    attendanceData: { date: "", sessions: [], attendance: [] },
+    batchSummaryData: null,
   };
+
+  function todayLocalStr() {
+    const dt = new Date(Date.now() + 6 * 3600 * 1000);
+    return dt.toISOString().slice(0, 10);
+  }
 
   const $ = (id) => document.getElementById(id);
 
@@ -316,8 +323,11 @@
           <strong>${escapeHtml(b.name)}</strong>
           <div class="brand-subtitle">${escapeHtml(b.description || "")}</div>
         </div>
-        <div style="display:flex; gap:8px; align-items:center;">
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
           <span class="pill success">${b.student_count} ${bn ? "জন শিক্ষার্থী" : "Students"}</span>
+          <button type="button" class="btn btn-sm toggle-batch-app-btn" data-batch-id="${b.id}" data-req="${b.require_approval ? 1 : 0}">
+            ${b.require_approval ? (bn ? "ভর্তি অনুমোদন: চালু" : "Approval: ON") : (bn ? "ভর্তি অনুমোদন: অটো" : "Approval: Auto")}
+          </button>
           <button type="button" class="btn btn-sm view-batch-students-btn" data-batch-id="${b.id}">
             ${bn ? "চেকলিস্ট দেখুন" : "View Students"}
           </button>
@@ -326,11 +336,29 @@
       )
       .join("");
 
+    $("batches-grid").querySelectorAll(".toggle-batch-app-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextVal = Number(btn.dataset.req) ? 0 : 1;
+        try {
+          await api(`/api/admin/batches/${btn.dataset.batchId}/settings`, {
+            method: "POST",
+            body: { require_approval: nextVal },
+          });
+          showToast(bn ? "ব্যাচ অনুমোদন সেটিং আপডেট হয়েছে" : "Batch approval updated");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
     $("batches-grid").querySelectorAll(".view-batch-students-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         $("filter-batch").value = btn.dataset.batchId;
+        if ($("sum-batch")) $("sum-batch").value = btn.dataset.batchId;
         switchTab("students");
         await loadStudents();
+        await loadBatchSummary();
       });
     });
 
@@ -339,6 +367,8 @@
       state.batches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)} (${b.student_count})</option>`).join("");
     [
       { el: $("filter-batch"), def: "all" },
+      { el: $("sum-batch"), def: "all" },
+      { el: $("att-batch"), def: "all" },
       { el: $("res-batch"), def: "all" },
       { el: $("notice-batch"), def: "all" },
     ].forEach(({ el, def }) => {
@@ -397,11 +427,51 @@
 
   function renderStudentsTable() {
     const bn = state.lang === "bn";
+    const pendingStudents = state.students.filter((st) => st.approval_status === "pending" && st.role === "student");
+    if ($("pending-approvals-card") && $("pending-approvals-list")) {
+      $("pending-approvals-card").classList.toggle("hidden", pendingStudents.length === 0);
+      if ($("pending-count-pill")) $("pending-count-pill").textContent = String(pendingStudents.length);
+      $("pending-approvals-list").innerHTML = pendingStudents
+        .map(
+          (st) => `
+        <div class="card card-sm" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div>
+            <strong>${escapeHtml(st.name)} (${bn ? "রোল" : "Roll"}: ${escapeHtml(st.roll)})</strong>
+            <div class="brand-subtitle">${escapeHtml(st.batch_name)} • ${escapeHtml(st.contact)}</div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <button type="button" class="btn btn-sm btn-primary approve-student-btn" data-sid="${st.id}" data-status="approved">${bn ? "অনুমোদন দিন" : "Accept"}</button>
+            <button type="button" class="btn btn-sm reject-student-btn" data-sid="${st.id}" data-status="rejected" style="border-color:#b91c1c; color:#b91c1c;">${bn ? "বাতিল" : "Reject"}</button>
+          </div>
+        </div>`
+        )
+        .join("");
+      $("pending-approvals-list").querySelectorAll(".approve-student-btn, .reject-student-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/admin/students/${btn.dataset.sid}/approval`, {
+              method: "POST",
+              body: { status: btn.dataset.status },
+            });
+            showToast(btn.dataset.status === "approved" ? (bn ? "শিক্ষার্থী অনুমোদিত হয়েছে" : "Approved") : (bn ? "বাতিল করা হয়েছে" : "Rejected"));
+            await loadAdminData();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      });
+    }
+
     $("students-tbody").innerHTML = state.students
       .map(
-        (st) => `
+        (st) => {
+          const stStatus = st.approval_status || "approved";
+          const appBadge = st.role === "student" && stStatus !== "approved"
+            ? `<br><span class="pill warn" style="font-size:0.7rem;">${stStatus === "pending" ? (bn ? "অপেক্ষমাণ" : "Pending") : (bn ? "বাতিল" : "Rejected")}</span>`
+            : "";
+          return `
       <tr>
-        <td><strong>${escapeHtml(st.name)}</strong></td>
+        <td><strong>${escapeHtml(st.name)}</strong>${appBadge}</td>
         <td>${escapeHtml(st.roll)}</td>
         <td>${escapeHtml(st.batch_name)}</td>
         <td>${escapeHtml(st.contact)}</td>
@@ -417,7 +487,8 @@
           </select>
         </td>
         <td>${st.role === "student" ? `<button type="button" class="btn btn-sm btn-primary inspect-student-btn" data-sid="${st.id}">${bn ? "চেকলিস্ট দেখুন" : "Inspect"}</button>` : "—"}</td>
-      </tr>`
+      </tr>`;
+        }
       )
       .join("");
 
@@ -728,9 +799,130 @@
     });
   }
 
+  function renderAdminAttendance() {
+    const bn = state.lang === "bn";
+    const data = state.attendanceData || { sessions: [], attendance: [] };
+    if ($("adm-att-active-code-pill")) {
+      if (data.sessions && data.sessions.length) {
+        const s0 = data.sessions[0];
+        const bLabel = s0.batch_name || (bn ? "সব ব্যাচ" : "All");
+        $("adm-att-active-code-pill").textContent = `${bn ? "সক্রিয় কোড" : "Active Code"}: ${s0.access_code} (${bLabel})`;
+        $("adm-att-active-code-pill").className = "pill success";
+      } else {
+        $("adm-att-active-code-pill").textContent = bn ? "আজ কোনো সেশন চালু হয়নি" : "No session started";
+        $("adm-att-active-code-pill").className = "pill gold";
+      }
+    }
+    if ($("admin-attendance-table")) {
+      const rows = data.attendance || [];
+      $("admin-attendance-table").innerHTML = rows.length
+        ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "প্রবেশ (Check-In)" : "Check-In"}</th><th>${bn ? "প্রস্থান (Check-Out)" : "Check-Out"}</th><th>${bn ? "কোড ও IP" : "Code & IP"}</th></tr></thead>
+           <tbody>${rows
+             .map(
+               (r) => `<tr>
+                 <td><strong>${escapeHtml(r.student_name)}</strong> (${escapeHtml(r.student_roll)})</td>
+                 <td>${escapeHtml(r.batch_name)}</td>
+                 <td><span class="pill success">${escapeHtml(r.check_in_at)}</span></td>
+                 <td>${r.check_out_at ? `<span class="pill">${escapeHtml(r.check_out_at)}</span>` : `<span class="pill warn">${bn ? "ক্লাসে আছে" : "In Class"}</span>`}</td>
+                 <td><small>${escapeHtml(r.verified_code)} • ${escapeHtml(r.ip_address || "—")}</small></td>
+               </tr>`
+             )
+             .join("")}</tbody></table>`
+        : `<p class="brand-subtitle">${bn ? "এই তারিখে এখনো কোনো হাজিরা রেকর্ড হয়নি।" : "No attendance logged for this date."}</p>`;
+    }
+  }
+
+  function renderBatchSummary() {
+    const d = state.batchSummaryData;
+    const bn = state.lang === "bn";
+    if (!d || !$("batch-summary-wrap")) return;
+    const isSingleDay = d.start_date === d.end_date;
+    const items = d.items || [];
+    const students = d.students || [];
+    if ($("batch-summary-meta")) {
+      $("batch-summary-meta").textContent = bn
+        ? `তারিখ: ${d.start_date} থেকে ${d.end_date} (${d.total_days} দিন) • শিক্ষার্থী: ${students.length} জন`
+        : `Range: ${d.start_date} to ${d.end_date} (${d.total_days} day(s)) • Students: ${students.length}`;
+    }
+    if (!students.length) {
+      $("batch-summary-wrap").innerHTML = `<p class="brand-subtitle">${bn ? "নির্বাচিত ব্যাচে কোনো অনুমোদিত শিক্ষার্থী নেই।" : "No approved students in selection."}</p>`;
+      return;
+    }
+    const itemHeaders = items
+      .map((it) => `<th title="${escapeHtml(bn ? it.title_bn : it.title_en)}" style="text-align:center; padding:4px 3px; font-size:0.72rem; min-width:24px;">${it.id}</th>`)
+      .join("");
+    const bodyRows = students
+      .map((st) => {
+        const cells = items
+          .map((it) => {
+            const cnt = Number((st.checklist_by_item && st.checklist_by_item[String(it.id)]) || 0);
+            if (isSingleDay) {
+              return cnt > 0
+                ? `<td style="text-align:center; color:#0f6b4e; font-weight:700; padding:3px;">✓</td>`
+                : `<td style="text-align:center; color:#b91c1c; opacity:0.55; padding:3px;">✕</td>`;
+            }
+            const okRatio = cnt >= d.total_days;
+            return `<td style="text-align:center; padding:3px; font-size:0.72rem; font-weight:${cnt > 0 ? "600" : "400"}; color:${okRatio ? "#0f6b4e" : cnt > 0 ? "#854d0e" : "#9ca3af"};">${cnt}</td>`;
+          })
+          .join("");
+        return `<tr>
+          <td style="white-space:nowrap; font-size:0.78rem; padding:4px 6px;"><strong>${escapeHtml(st.name)}</strong> (${escapeHtml(st.roll)})</td>
+          <td style="text-align:center; font-size:0.78rem; padding:4px;">${st.takbir_count}</td>
+          <td style="text-align:center; font-size:0.78rem; padding:4px;"><span class="pill ${st.pct >= 70 ? "success" : "gold"}" style="padding:1px 6px; font-size:0.72rem;">${st.pct}%</span></td>
+          ${cells}
+        </tr>`;
+      })
+      .join("");
+    $("batch-summary-wrap").innerHTML = `
+      <table style="border-collapse:collapse; width:100%;">
+        <thead><tr>
+          <th style="text-align:left; font-size:0.78rem; padding:4px 6px;">${bn ? "শিক্ষার্থী (রোল)" : "Student (Roll)"}</th>
+          <th style="text-align:center; font-size:0.75rem; padding:4px;">${bn ? "তাকবীর" : "Takbir"}</th>
+          <th style="text-align:center; font-size:0.75rem; padding:4px;">%</th>
+          ${itemHeaders}
+        </tr></thead>
+        <tbody>${bodyRows}</tbody>
+      </table>`;
+    if ($("batch-summary-legend")) {
+      $("batch-summary-legend").innerHTML = items
+        .map((it) => `<div><strong>${it.id}.</strong> ${escapeHtml(bn ? it.title_bn : it.title_en)}</div>`)
+        .join("");
+    }
+  }
+
+  async function loadBatchSummary() {
+    const today = todayLocalStr();
+    if ($("sum-start-date") && !$("sum-start-date").value) $("sum-start-date").value = today;
+    if ($("sum-end-date") && !$("sum-end-date").value) $("sum-end-date").value = $("sum-start-date").value || today;
+    const bid = $("sum-batch")?.value || $("filter-batch")?.value || "all";
+    const sDate = $("sum-start-date")?.value || today;
+    const eDate = $("sum-end-date")?.value || sDate;
+    try {
+      state.batchSummaryData = await api(
+        `/api/admin/batches/summary?batch_id=${encodeURIComponent(bid)}&start_date=${encodeURIComponent(sDate)}&end_date=${encodeURIComponent(eDate)}`
+      );
+      renderBatchSummary();
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  async function loadAdminAttendance() {
+    const today = todayLocalStr();
+    if ($("att-date") && !$("att-date").value) $("att-date").value = today;
+    const bid = $("att-batch")?.value || "all";
+    const dt = $("att-date")?.value || today;
+    try {
+      state.attendanceData = await api(`/api/admin/attendance?batch_id=${encodeURIComponent(bid)}&date=${encodeURIComponent(dt)}`);
+      renderAdminAttendance();
+    } catch (e) {}
+  }
+
   function renderAll(forceQA = false) {
     renderOverview();
+    renderAdminAttendance();
     renderStudentsTable();
+    renderBatchSummary();
     renderResourcesAndQuizzes();
     renderQA(forceQA);
   }
@@ -746,13 +938,20 @@
   async function loadAdminData(forceQA = false) {
     const bid = $("filter-batch")?.value || "all";
     const search = ($("search-student")?.value || "").trim();
-    const [meRes, ov, st, res, qa, att] = await Promise.all([
+    const today = todayLocalStr();
+    if ($("att-date") && !$("att-date").value) $("att-date").value = today;
+    if ($("sum-start-date") && !$("sum-start-date").value) $("sum-start-date").value = today;
+    if ($("sum-end-date") && !$("sum-end-date").value) $("sum-end-date").value = today;
+    const attBid = $("att-batch")?.value || "all";
+    const attDt = $("att-date")?.value || today;
+    const [meRes, ov, st, res, qa, att, clsAtt] = await Promise.all([
       api("/api/me"),
       api("/api/admin/overview"),
       api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
       api("/api/resources"),
       api("/api/qa"),
       api("/api/admin/quiz-attempts"),
+      api(`/api/admin/attendance?batch_id=${encodeURIComponent(attBid)}&date=${encodeURIComponent(attDt)}`),
     ]);
     state.user = meRes.user || state.user;
     state.batches = ov.batches || [];
@@ -763,6 +962,7 @@
     state.resources = res.resources || [];
     state.qa = qa.questions || [];
     state.quizAttempts = att.attempts || [];
+    state.attendanceData = clsAtt || state.attendanceData;
 
     $("admin-login-view").classList.add("hidden");
     $("admin-app-view").classList.remove("hidden");
@@ -774,6 +974,9 @@
     }
     renderAdminProfileUI();
     renderAll(forceQA);
+    if (!state.batchSummaryData) {
+      loadBatchSummary();
+    }
   }
 
   function switchTab(tabName) {
@@ -1298,6 +1501,106 @@
         showToast(err.message);
       }
     });
+
+    if ($("btn-load-summary")) {
+      $("btn-load-summary").addEventListener("click", loadBatchSummary);
+    }
+    if ($("btn-sum-today")) {
+      $("btn-sum-today").addEventListener("click", () => {
+        const t = todayLocalStr();
+        $("sum-start-date").value = t;
+        $("sum-end-date").value = t;
+        loadBatchSummary();
+      });
+    }
+    if ($("btn-sum-month")) {
+      $("btn-sum-month").addEventListener("click", () => {
+        const t = todayLocalStr();
+        const ym = t.slice(0, 7);
+        $("sum-start-date").value = `${ym}-01`;
+        $("sum-end-date").value = t;
+        loadBatchSummary();
+      });
+    }
+    if ($("btn-print-summary")) {
+      $("btn-print-summary").addEventListener("click", () => window.print());
+    }
+    if ($("btn-csv-summary")) {
+      $("btn-csv-summary").addEventListener("click", () => {
+        const d = state.batchSummaryData;
+        if (!d || !d.students || !d.students.length) {
+          showToast(bn() ? "আগে সামারি লোড করুন" : "Load summary first");
+          return;
+        }
+        const csvCell = (v) => {
+          const s = v == null ? "" : String(v);
+          const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+          return `"${safe.replace(/"/g, '""')}"`;
+        };
+        const headers = ["Student", "Roll", "Batch", "Takbir", "Pct(%)", ...(d.items || []).map((it) => `#${it.id}`)];
+        const rows = [headers.map(csvCell).join(",")];
+        d.students.forEach((st) => {
+          rows.push([
+            st.name,
+            st.roll,
+            st.batch_name,
+            st.takbir_count,
+            st.pct,
+            ...(d.items || []).map((it) => (st.checklist_by_item && st.checklist_by_item[String(it.id)]) || 0),
+          ].map(csvCell).join(","));
+        });
+        const blob = new Blob(["\ufeff" + rows.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `batch-summary-${d.start_date}_to_${d.end_date}.csv`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+    }
+
+    if ($("att-session-form")) {
+      $("att-session-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api("/api/admin/attendance/session", {
+            method: "POST",
+            body: {
+              batch_id: $("att-batch").value,
+              session_date: $("att-date").value || todayLocalStr(),
+              access_code: $("att-custom-code").value.trim(),
+            },
+          });
+          $("att-custom-code").value = "";
+          showToast(bn() ? `হাজিরা কোড চালু: ${res.access_code}` : `Attendance code active: ${res.access_code}`);
+          await loadAdminAttendance();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+      $("att-batch").addEventListener("change", loadAdminAttendance);
+      $("att-date").addEventListener("change", loadAdminAttendance);
+    }
+
+    if ($("res-file")) {
+      $("res-file").addEventListener("change", async () => {
+        const f = $("res-file").files && $("res-file").files[0];
+        if (!f || $("res-content").value.trim()) return;
+        try {
+          const buf = await f.slice(0, 200000).arrayBuffer();
+          const txt = new TextDecoder("utf-8", { fatal: false }).decode(buf);
+          const readable = (txt.match(/[A-Za-z0-9\u0980-\u09FF ,.;:'"?!()-]{18,}/g) || [])
+            .filter((s) => !/obj|endobj|stream|PDF|FontDescriptor|MediaBox|Filter|FlateDecode/i.test(s))
+            .slice(0, 12)
+            .join("\n");
+          if (readable && !$("res-content").value.trim()) {
+            $("res-content").value = readable.slice(0, 1200);
+          }
+        } catch (e) {}
+      });
+    }
   }
 
   async function init() {
