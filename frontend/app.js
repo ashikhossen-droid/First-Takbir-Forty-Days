@@ -332,11 +332,6 @@
     if ($("lbl-lib-notices-title")) $("lbl-lib-notices-title").textContent = t("libNoticesTitle");
     if ($("refresh-library-btn")) $("refresh-library-btn").textContent = t("syncLibraryBtn");
     if ($("lbl-quizzes-section")) $("lbl-quizzes-section").textContent = t("quizzesSectionTitle");
-    if ($("lbl-hadith-books-title")) $("lbl-hadith-books-title").textContent = t("hadithBooksTitle");
-    if ($("lbl-hadith-book-sel")) $("lbl-hadith-book-sel").textContent = t("hadithBookSelLabel");
-    if ($("lbl-hadith-sec-sel")) $("lbl-hadith-sec-sel").textContent = t("hadithSecSelLabel");
-    if ($("lbl-hadith-search")) $("lbl-hadith-search").textContent = t("hadithSearchLabel");
-    if ($("lbl-curated-hadiths")) $("lbl-curated-hadiths").textContent = t("curatedHadithsTitle");
     if ($("lbl-class-att-title")) $("lbl-class-att-title").textContent = t("classAttTitle");
     if ($("btn-att-checkin")) $("btn-att-checkin").textContent = t("attCheckInBtn");
     if ($("btn-att-checkout")) $("btn-att-checkout").textContent = t("attCheckOutBtn");
@@ -403,7 +398,6 @@
     if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
     if ($("mnav-community")) $("mnav-community").textContent = t("mnavCommunity");
 
-    $("lbl-hadith-day").textContent = t("hadithDay");
     $("lbl-takbir-progress").textContent = t("takbirProgress");
     $("lbl-streak").textContent = t("currentStreak");
     $("lbl-total-takbir").textContent = t("totalTakbir");
@@ -475,16 +469,6 @@
         : `<option value="silver_595g">Silver Nisab — 595g / 52.5 Tola (Recommended)</option><option value="gold_87g">Gold Nisab — 87.48g / 7.5 Tola</option>`;
       $("z-nisab-standard").value = curStd;
     }
-    if ($("hadith-book-sel")) {
-      const curB = $("hadith-book-sel").value || "bukhari";
-      $("hadith-book-sel").innerHTML = Object.entries(HADITH_BOOKS_CONFIG)
-        .map(([k, cfg]) => `<option value="${k}">${escapeHtml(bn ? cfg.bn : cfg.en)}</option>`)
-        .join("");
-      $("hadith-book-sel").value = curB;
-    }
-    if ($("hadith-prev-page")) $("hadith-prev-page").textContent = bn ? "◀ পূর্ববর্তী" : "◀ Prev";
-    if ($("hadith-next-page")) $("hadith-next-page").textContent = bn ? "পরবর্তী ▶" : "Next ▶";
-    if ($("hadith-search-inp")) $("hadith-search-inp").placeholder = bn ? "যেমন: নিয়ত, সালাত, ১..." : "e.g., intention, prayer, 1...";
 
     populateQuranSurahSelect();
     applyTheme();
@@ -550,12 +534,6 @@
         $("jamaat-alert-pill").classList.add("hidden");
       }
     }
-  }
-
-  function renderHadith() {
-    if (!state.hadith) return;
-    $("hadith-text").textContent = state.hadith.text_bn || state.hadith.text_en;
-    $("hadith-source").textContent = state.hadith.source_bn || state.hadith.source_en;
   }
 
   function getPrayerEntry(dayNum, waqt) {
@@ -1597,6 +1575,7 @@
         urls.push(`https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`);
       }
       urls.push(`https://everyayah.com/data/Alafasy_128kbps/${s3}${a3}.mp3`);
+      urls.push(`https://verses.quran.com/Alafasy/mp3/${s3}${a3}.mp3`);
       urls.push(`https://everyayah.com/data/Husary_64kbps/${s3}${a3}.mp3`);
     } else if (globalNumber) {
       urls.push(`https://cdn.islamic.network/quran/audio/128/ar.alafasy/${globalNumber}.mp3`);
@@ -1614,8 +1593,9 @@
           return;
         }
         if (idx >= urls.length) {
-          speakDua(fallbackArabic || "");
-          setTimeout(() => resolve(true), 2200);
+          if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
+          showToast(state.lang === "bn" ? "ক্বারী অডিও লোড হয়নি; ইন্টারনেট সংযোগ পরীক্ষা করুন।" : "Could not load Qari audio; please check connection.");
+          resolve(false);
           return;
         }
         if (activeQuranAudio) {
@@ -1718,17 +1698,19 @@
             <span class="pill gold">${item.ref}</span>
             <button type="button" class="btn btn-sm play-ayah-btn" data-gnum="${item.globalNum || 0}" data-ref="${escapeHtml(item.ref)}" data-ar="${escapeHtml(item.ar)}">${t("listenAyahBtn")}</button>
           </div>
-          <p class="arabic-text" style="margin:0;">${escapeHtml(item.ar)}</p>
+          <p class="arabic-text play-ayah-tap" title="${escapeHtml(t("listenAyahBtn"))}" data-gnum="${item.globalNum || 0}" data-ref="${escapeHtml(item.ref)}" data-ar="${escapeHtml(item.ar)}" style="margin:0; cursor:pointer;">${escapeHtml(item.ar)}</p>
           <p style="margin:0; font-weight:500; color:var(--accent-primary);">${t("pronunciationLabel")} ${escapeHtml(item.tr)}</p>
           <p style="margin:0; color:var(--text-secondary);">${t("meaningLabel")} ${escapeHtml(item.meaning)}</p>
         </div>`
       )
       .join("");
-    box.querySelectorAll(".play-ayah-btn").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        stopQuranAudio();
-        playAyahMp3OrTts(Number(btn.dataset.gnum || 0), btn.dataset.ar, btn.dataset.ref);
-      });
+    const playSingle = (el) => {
+      stopQuranAudio();
+      quranPlayAllAbort = false;
+      playAyahMp3OrTts(Number(el.dataset.gnum || 0), el.dataset.ar, el.dataset.ref);
+    };
+    box.querySelectorAll(".play-ayah-btn, .play-ayah-tap").forEach((el) => {
+      el.addEventListener("click", () => playSingle(el));
     });
   }
 
@@ -1838,9 +1820,12 @@
         ["ي", "ইয়া", "يَاءْ", "30_yaa.mp3"],
       ];
       const qaidaBase = "https://cdn.jsdelivr.net/gh/adnan/Arabic-Alphabet@master/sounds/";
+      const wbwBase = "https://audio.qurancdn.com/wbw/";
+      const qariWordsBtn = (ar, labelBn, wbwPath) =>
+        `<button type="button" class="btn btn-sm qaida-speak-btn" data-ar="${ar}" data-mp3="${wbwBase}${wbwPath}" style="font-size:1.05rem;">${ar} <small style="opacity:0.8;">(${labelBn})</small></button>`;
       const lessons = [
         {
-          title: bn ? "পাঠ ১: আরবি ২৯টি মূল হরফ (ক্লিক করে শুনুন)" : "Lesson 1: 29 Arabic Letters (Tap to Listen)",
+          title: bn ? "পৃষ্ঠা ১: আরবি ২৯টি মূল হরফ (ক্লিক করে শুনুন)" : "Page 1: 29 Arabic Letters (Tap to Listen)",
           html: `<div style="display:flex; flex-wrap:wrap; gap:6px;">${letters
             .map(
               ([ar, label, speak, mp3]) => `<button type="button" class="btn btn-sm qaida-speak-btn" data-ar="${speak}" data-mp3="${qaidaBase}${mp3}" style="min-width:68px; font-family:'Amiri',serif; font-size:1.12rem;">${ar} <small style="font-family:inherit; font-size:0.74rem; opacity:0.85;">${label}</small></button>`
@@ -1848,28 +1833,58 @@
             .join("")}</div>`,
         },
         {
-          title: bn ? "পাঠ ২: হরকত — যবর (بَ), যের (بِ), পেশ (بُ)" : "Lesson 2: Harakat — Fatha (بَ), Kasra (بِ), Damma (بُ)",
+          title: bn ? "পৃষ্ঠা ২: যুক্তাক্ষর (মুরাক্কাবাত) ও বিসমিল্লাহ পাঠ — ক্বারীর কণ্ঠে" : "Page 2: Compound Letters & Bismillah Words (Qari Voice)",
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَ بِ بُ">بَ بِ بُ (বা বি বু)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="تَ تِ تُ">تَ تِ تُ (তা তি তু)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="كَتَبَ">كَتَبَ (কাতাবা)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="عَلِمَ">عَلِمَ (আলিমা)</button>
+            ${qariWordsBtn("بِسْمِ", "বিসমি", "001_001_001.mp3")}
+            ${qariWordsBtn("ٱللَّهِ", "আল্লাহি", "001_001_002.mp3")}
+            ${qariWordsBtn("ٱلرَّحْمَـٰنِ", "আর-রাহমানি", "001_001_003.mp3")}
+            ${qariWordsBtn("ٱلرَّحِيمِ", "আর-রাহীম", "001_001_004.mp3")}
+            ${qariWordsBtn("الٓمٓ", "আলিফ-লাম-মীম", "002_001_001.mp3")}
           </div>`,
         },
         {
-          title: bn ? "পাঠ ৩: তানভীন (بً بٍ بٌ), সাকিন (أَبْ) ও তাশদীদ (رَبِّ)" : "Lesson 3: Tanwin (بً بٍ بٌ), Sukun (أَبْ) & Shaddah (رَبِّ)",
+          title: bn ? "পৃষ্ঠা ৩: হরকত (যবর বَ, যের بِ, পেশ بُ) — শব্দ অনুশীলন" : "Page 3: Harakat (Fatha, Kasra, Damma) Word Practice",
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بً بٍ بٌ">بً بٍ بٌ (বান বিন বুন)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="أَبْ إِبْ أُبْ">أَبْ إِبْ أُبْ (সাকিন)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="رَبِّ تَبَّ">رَبِّ • تَبَّ (তাশদীদ)</button>
+            ${qariWordsBtn("ٱلْحَمْدُ", "আলহামদু", "001_002_001.mp3")}
+            ${qariWordsBtn("لِلَّهِ", "লিল্লাহি", "001_002_002.mp3")}
+            ${qariWordsBtn("قَالَ", "ক্বালা", "002_030_002.mp3")}
+            ${qariWordsBtn("أَعْلَمُ", "আ'লামু", "002_030_027.mp3")}
+            ${qariWordsBtn("ذَٰلِكَ", "যালিকা", "002_002_001.mp3")}
           </div>`,
         },
         {
-          title: bn ? "পাঠ ৪: মাদ্দ (দীর্ঘ উচ্চারণ) ও সাধারণ যুক্তাক্ষর" : "Lesson 4: Madd (Elongation) & Practice Words",
+          title: bn ? "পৃষ্ঠা ৪: তানভীন (بً بٍ بٌ), সাকিন (أَبْ) ও ক্বলক্বলা অনুশীলন" : "Page 4: Tanwin, Sukun & Qalqalah Practice",
           html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="بَا بِي بُو">بَا بِي بُو (বা- বী- বূ-)</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="قَالَ يَقُولُ قِيلَ">قَالَ • يَقُولُ • قِيلَ</button>
-            <button type="button" class="btn btn-sm qaida-speak-btn" data-ar="إِيَّاكَ نَعْبُدُ" data-mp3="https://audio.qurancdn.com/wbw/001_005_001.mp3">إِيَّاكَ نَعْبُدُ</button>
+            ${qariWordsBtn("أَحَدٌ", "আহাদুন — পেশ তানভীন", "112_001_004.mp3")}
+            ${qariWordsBtn("غَاسِقٍ", "গাসিক্বিন — যের তানভীন", "113_003_003.mp3")}
+            ${qariWordsBtn("حَاسِدٍ", "হাসিদিন — যের তানভীন", "113_005_003.mp3")}
+            ${qariWordsBtn("نَارًا", "নারান — যবর তানভীন", "111_003_002.mp3")}
+            ${qariWordsBtn("لَمْ", "লাম — সাকিন", "112_003_001.mp3")}
+            ${qariWordsBtn("يَلِدْ", "ইয়ালিদ — ক্বলক্বলা", "112_003_002.mp3")}
+            ${qariWordsBtn("يُولَدْ", "ইউলাদ — ক্বলক্বলা", "112_003_004.mp3")}
+          </div>`,
+        },
+        {
+          title: bn ? "পৃষ্ঠা ৫: তাশদীদ (رَبِّ), গুন্নাহ ও মাদ্দ (দীর্ঘ টান)" : "Page 5: Shaddah, Ghunnah & Madd Practice",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${qariWordsBtn("رَبِّ", "রাব্বি — তাশদীদ", "001_002_003.mp3")}
+            ${qariWordsBtn("إِيَّاكَ", "ইয়্যাকা — তাশদীদ", "001_005_001.mp3")}
+            ${qariWordsBtn("ٱلنَّاسِ", "আন-নাস — ওয়াজিব গুন্নাহ", "114_001_004.mp3")}
+            ${qariWordsBtn("تَبَّتْ", "তাব্বাত — তাশদীদ", "111_001_001.mp3")}
+            ${qariWordsBtn("نَسْتَعِينُ", "নাসতাঈন — মাদ্দ", "001_005_004.mp3")}
+            ${qariWordsBtn("ٱلْمُسْتَقِيمَ", "আল-মুস্তাকীম — মাদ্দ", "001_006_003.mp3")}
+          </div>`,
+        },
+        {
+          title: bn ? "পৃষ্ঠা ৬: সূরা ফাতিহা ও ক্বলক্বলার কুলিমা — শব্দে শব্দে অনুশীলন" : "Page 6: Surah Al-Fatihah Word-by-Word Recitation",
+          html: `<div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${qariWordsBtn("مَـٰلِكِ", "মালিকি", "001_004_001.mp3")}
+            ${qariWordsBtn("يَوْمِ", "ইয়াওমি", "001_004_002.mp3")}
+            ${qariWordsBtn("ٱلدِّينِ", "আদ্দীন", "001_004_003.mp3")}
+            ${qariWordsBtn("نَعْبُدُ", "না'বুদু", "001_005_002.mp3")}
+            ${qariWordsBtn("ٱهْدِنَا", "ইহদিনা", "001_006_001.mp3")}
+            ${qariWordsBtn("ٱلصِّرَٰطَ", "আস-সিরাত", "001_006_002.mp3")}
+            ${qariWordsBtn("ٱلصَّمَدُ", "আস-সামাদ", "112_002_002.mp3")}
           </div>`,
         },
       ];
@@ -2215,180 +2230,6 @@
         btn.addEventListener("click", () => downloadProtectedPdf(Number(btn.dataset.resId), btn.dataset.fname));
       });
     }
-
-    // Curated daily Hadiths + Full 8-Book Arabic+Bengali Hadith Reader
-    if ($("hadiths-count-pill")) $("hadiths-count-pill").textContent = state.lang === "bn" ? "৮টি পূর্ণাঙ্গ গ্রন্থ" : "8 Hadith Books";
-    if ($("hadiths-library-list")) {
-      const hList = state.hadiths && state.hadiths.length ? state.hadiths : (state.hadith ? [state.hadith] : []);
-      $("hadiths-library-list").innerHTML = hList
-        .map(
-          (h) => `
-        <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
-          <p style="margin:0; line-height:1.6;">“${escapeHtml(h.text_bn || h.text_en)}”</p>
-          <span class="pill gold">${escapeHtml(h.source_bn || h.source_en)}</span>
-        </article>`
-        )
-        .join("");
-    }
-    if (!skipNetwork) {
-      initHadithBooksReader();
-    } else {
-      renderHadithBookList();
-    }
-  }
-
-  const HADITH_BOOKS_CONFIG = {
-    bukhari: { bn: "সহীহ আল-বুখারী", en: "Sahih al-Bukhari (Bengali + Arabic)", hasBn: true },
-    muslim: { bn: "সহীহ মুসলিম", en: "Sahih Muslim (Bengali + Arabic)", hasBn: true },
-    abudawud: { bn: "সুনান আবু দাউদ", en: "Sunan Abu Dawud (Bengali + Arabic)", hasBn: true },
-    tirmidhi: { bn: "জামে আত-তিরমিযী", en: "Jami at-Tirmidhi (Bengali + Arabic)", hasBn: true },
-    nasai: { bn: "সুনান আন-নাসায়ী", en: "Sunan an-Nasa'i (Bengali + Arabic)", hasBn: true },
-    ibnmajah: { bn: "সুনান ইবনে মাজাহ", en: "Sunan Ibn Majah (Bengali + Arabic)", hasBn: true },
-    malik: { bn: "মুয়াত্তা ইমাম মালিক", en: "Muwatta Malik (Bengali + Arabic)", hasBn: true },
-    nawawi: { bn: "ইমাম নাওয়াওয়ীর ৪০ হাদিস", en: "40 Hadith Nawawi (Bengali + Arabic)", hasBn: true },
-  };
-
-  async function initHadithBooksReader() {
-    if (!$("hadith-book-sel") || !$("hadith-book-list")) return;
-    if (!state.hadithMeta) {
-      try {
-        const cached = JSON.parse(localStorage.getItem("ft_hadith_info_v1") || "null");
-        if (cached && cached.bukhari) state.hadithMeta = cached;
-      } catch (e) {}
-      if (!state.hadithMeta && navigator.onLine) {
-        try {
-          const res = await fetch("https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/info.json");
-          if (res.ok) {
-            state.hadithMeta = await res.json();
-            localStorage.setItem("ft_hadith_info_v1", JSON.stringify(state.hadithMeta));
-          }
-        } catch (e) {}
-      }
-    }
-    populateHadithSectionsSelect(state.hadithBook || "bukhari");
-    await loadHadithSection(state.hadithBook || "bukhari", state.hadithSection || "1");
-  }
-
-  function populateHadithSectionsSelect(book) {
-    const sel = $("hadith-section-sel");
-    if (!sel) return;
-    const secs = state.hadithMeta?.[book]?.metadata?.sections || { "1": "Chapter 1" };
-    const entries = Object.entries(secs).filter(([k, name]) => Number(k) > 0 && name);
-    const list = entries.length ? entries : [["1", "Section 1"]];
-    sel.innerHTML = list
-      .map(([k, name]) => `<option value="${escapeHtml(k)}">${escapeHtml(k)}. ${escapeHtml(name)}</option>`)
-      .join("");
-    if (list.some(([k]) => k === state.hadithSection)) {
-      sel.value = state.hadithSection;
-    } else {
-      state.hadithSection = list[0][0];
-      sel.value = state.hadithSection;
-    }
-  }
-
-  async function loadHadithSection(book, sec) {
-    const listEl = $("hadith-book-list");
-    const statusEl = $("hadith-book-status");
-    const bn = state.lang === "bn";
-    if (!listEl) return;
-    const key = `${book}:${sec}`;
-    if (!state.hadithCache[key]) {
-      if (statusEl) statusEl.textContent = bn ? "হাদিস অধ্যায় লোড হচ্ছে..." : "Loading hadiths...";
-      if (!navigator.onLine) {
-        listEl.innerHTML = `<p class="brand-subtitle">${bn ? "পূর্ণাঙ্গ হাদিস বই দেখতে ইন্টারনেট সংযোগ চালু করুন।" : "Connect to internet to load full hadith chapters."}</p>`;
-        return;
-      }
-      try {
-        const cfg = HADITH_BOOKS_CONFIG[book] || { hasBn: false };
-        const base = "https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions";
-        const reqs = [
-          fetch(`${base}/ara-${book}/sections/${sec}.json`).then((r) => (r.ok ? r.json() : null)),
-          fetch(`${base}/eng-${book}/sections/${sec}.json`).then((r) => (r.ok ? r.json() : null)),
-          cfg.hasBn ? fetch(`${base}/ben-${book}/sections/${sec}.json`).then((r) => (r.ok ? r.json() : null)) : Promise.resolve(null),
-        ];
-        const [araJ, engJ, benJ] = await Promise.all(reqs);
-        const arArr = araJ?.hadiths || [];
-        const enArr = engJ?.hadiths || [];
-        const bnArr = benJ?.hadiths || [];
-        const len = Math.max(arArr.length, enArr.length, bnArr.length);
-        const combined = [];
-        for (let i = 0; i < len; i++) {
-          const a = arArr[i] || {};
-          const e = enArr[i] || {};
-          const b = bnArr[i] || {};
-          combined.push({
-            num: b.hadithnumber || e.hadithnumber || a.hadithnumber || i + 1,
-            ar: a.text || "",
-            bn: b.text || "",
-            en: e.text || "",
-            grades: (e.grades && e.grades.length ? e.grades : b.grades) || [],
-          });
-        }
-        state.hadithCache[key] = combined;
-      } catch (e) {
-        if (statusEl) statusEl.textContent = bn ? "লোড করতে সমস্যা হয়েছে" : "Failed to load chapter";
-        return;
-      }
-    }
-    renderHadithBookList();
-  }
-
-  function renderHadithBookList() {
-    const listEl = $("hadith-book-list");
-    const statusEl = $("hadith-book-status");
-    const pagePill = $("hadith-page-pill");
-    if (!listEl) return;
-    const bn = state.lang === "bn";
-    const key = `${state.hadithBook}:${state.hadithSection}`;
-    const all = state.hadithCache[key] || [];
-    const q = (state.hadithSearch || "").trim().toLowerCase();
-    const filtered = q
-      ? all.filter(
-          (h) =>
-            String(h.num).includes(q) ||
-            (h.bn || "").toLowerCase().includes(q) ||
-            (h.en || "").toLowerCase().includes(q) ||
-            (h.ar || "").includes(q)
-        )
-      : all;
-    const perPage = 10;
-    const maxPage = Math.max(0, Math.ceil(filtered.length / perPage) - 1);
-    if (state.hadithPage > maxPage) state.hadithPage = maxPage;
-    if (state.hadithPage < 0) state.hadithPage = 0;
-    const slice = filtered.slice(state.hadithPage * perPage, (state.hadithPage + 1) * perPage);
-    const bookTitle = HADITH_BOOKS_CONFIG[state.hadithBook]?.[bn ? "bn" : "en"] || state.hadithBook;
-    if (statusEl) {
-      statusEl.textContent = bn
-        ? `${bookTitle} • অধ্যায় ${state.hadithSection} • মোট ${filtered.length}টি হাদিস`
-        : `${bookTitle} • Chapter ${state.hadithSection} • ${filtered.length} Hadiths`;
-    }
-    if (pagePill) {
-      pagePill.textContent = bn ? `পৃষ্ঠা ${state.hadithPage + 1}/${maxPage + 1}` : `Page ${state.hadithPage + 1}/${maxPage + 1}`;
-    }
-    if (!slice.length) {
-      listEl.innerHTML = `<p class="brand-subtitle">${bn ? "এই অনুসন্ধানে কোনো হাদিস পাওয়া যায়নি।" : "No hadiths matched your filter."}</p>`;
-      return;
-    }
-    listEl.innerHTML = slice
-      .map((h) => {
-        const gradeBadge = h.grades?.[0]?.grade ? `<span class="pill success">${escapeHtml(h.grades[0].grade)}</span>` : "";
-        return `
-          <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <span class="pill gold">${escapeHtml(bookTitle)} #${escapeHtml(String(h.num))}</span>
-              <div style="display:flex; gap:6px; align-items:center;">
-                ${gradeBadge}
-                ${h.ar ? `<button type="button" class="btn btn-sm hadith-speak-btn" data-ar="${escapeHtml(h.ar)}">▶ ${bn ? "আরবি শুনুন" : "Listen"}</button>` : ""}
-              </div>
-            </div>
-            ${h.ar ? `<p dir="rtl" lang="ar" style="margin:0; font-family:'Amiri',serif; font-size:1.25rem; line-height:1.9;">${escapeHtml(h.ar)}</p>` : ""}
-            ${h.bn ? `<p style="margin:0; line-height:1.65;"><strong>অর্থ ও অনুবাদ:</strong> ${escapeHtml(h.bn)}</p>` : ""}
-          </article>`;
-      })
-      .join("");
-    listEl.querySelectorAll(".hadith-speak-btn").forEach((btn) => {
-      btn.addEventListener("click", () => speakDua(btn.dataset.ar));
-    });
   }
 
   async function startQuiz(quizId) {
@@ -2612,7 +2453,6 @@
   function renderAll(skipNetwork = false) {
     renderProfileUI();
     renderBanner();
-    renderHadith();
     renderTakbirTab();
     renderClassAttendanceCard();
     renderChecklistTab();
@@ -2727,9 +2567,6 @@
         }
       });
     });
-    if (tabName === "quran") {
-      initHadithBooksReader();
-    }
     if (tabName === "library" || tabName === "community") {
       refreshLibraryData(false);
     }
@@ -3069,43 +2906,6 @@
 
     if ($("quran-stop-audio-btn")) {
       $("quran-stop-audio-btn").addEventListener("click", stopQuranAudio);
-    }
-
-    if ($("hadith-book-sel")) {
-      $("hadith-book-sel").addEventListener("change", () => {
-        state.hadithBook = $("hadith-book-sel").value;
-        state.hadithPage = 0;
-        populateHadithSectionsSelect(state.hadithBook);
-        loadHadithSection(state.hadithBook, state.hadithSection);
-      });
-    }
-    if ($("hadith-section-sel")) {
-      $("hadith-section-sel").addEventListener("change", () => {
-        state.hadithSection = $("hadith-section-sel").value;
-        state.hadithPage = 0;
-        loadHadithSection(state.hadithBook, state.hadithSection);
-      });
-    }
-    if ($("hadith-search-inp")) {
-      $("hadith-search-inp").addEventListener("input", () => {
-        state.hadithSearch = $("hadith-search-inp").value;
-        state.hadithPage = 0;
-        renderHadithBookList();
-      });
-    }
-    if ($("hadith-prev-page")) {
-      $("hadith-prev-page").addEventListener("click", () => {
-        if (state.hadithPage > 0) {
-          state.hadithPage -= 1;
-          renderHadithBookList();
-        }
-      });
-    }
-    if ($("hadith-next-page")) {
-      $("hadith-next-page").addEventListener("click", () => {
-        state.hadithPage += 1;
-        renderHadithBookList();
-      });
     }
     if ($("z-nisab-standard")) {
       $("z-nisab-standard").addEventListener("change", () => loadLiveZakatNisab(false));

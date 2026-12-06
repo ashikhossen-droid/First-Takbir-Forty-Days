@@ -188,7 +188,7 @@
     <nav class="nav-tabs" role="tablist" aria-label="Main Sections">
       <button type="button" class="nav-tab active" data-tab="takbir" id="tab-btn-takbir" role="tab" aria-selected="true">তাকবীরে উলা (৪০ দিন)</button>
       <button type="button" class="nav-tab" data-tab="checklist" id="tab-btn-checklist" role="tab" aria-selected="false">দৈনিক আমল (৪ মাস)</button>
-      <button type="button" class="nav-tab" data-tab="quran" id="tab-btn-quran" role="tab" aria-selected="false">কুরআন, কায়দা ও হাদিস</button>
+      <button type="button" class="nav-tab" data-tab="quran" id="tab-btn-quran" role="tab" aria-selected="false">কুরআন, আমপারা ও কায়দা</button>
       <button type="button" class="nav-tab" data-tab="library" id="tab-btn-library" role="tab" aria-selected="false">দোয়া, পিডিএফ ও কুইজ</button>
       <button type="button" class="nav-tab" data-tab="community" id="tab-btn-community" role="tab" aria-selected="false">ফোরাম, র‍্যাংক ও সেটিংস</button>
     </nav>
@@ -199,15 +199,6 @@
       <article class="card card-sm motive-banner stack-sm" id="motivational-banner">
         <strong id="lbl-motive-title">মসজিদে জামাত ও তাকবীরে উলার মর্যাদা</strong>
         <p style="margin:0; color:var(--text-secondary);" id="lbl-motive-body"></p>
-      </article>
-
-      <!-- Hadith of the Day -->
-      <article class="card stack-sm" id="hadith-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span class="pill gold" id="lbl-hadith-day">আজকের সহীহ হাদিস</span>
-          <span class="brand-subtitle" id="hadith-source"></span>
-        </div>
-        <p style="margin:4px 0 0; font-size:1rem; font-weight:500;" id="hadith-text"></p>
       </article>
 
       <!-- Stats & Progress -->
@@ -424,7 +415,7 @@
       </section>
     </section>
 
-    <!-- TAB 3 (DEDICATED TOP-LEVEL): Qur'an, Ampara, Noorani Qaida & Authentic Hadith Books -->
+    <!-- TAB 3 (DEDICATED TOP-LEVEL): Qur'an, Ampara & Noorani Qaida -->
     <section id="panel-quran" class="stack-lg hidden">
       <section class="card stack-md section-accent-quran" id="quran-reader-card">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
@@ -448,49 +439,6 @@
         <div id="ampara-surahs-grid" class="hidden" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px;"></div>
         <div id="qaida-lessons-box" class="stack-sm hidden"></div>
         <div class="stack-sm" id="quran-ayahs-box"></div>
-      </section>
-
-      <!-- Full Multi-Book Authentic Hadith Reader & Curated Books -->
-      <section class="card stack-md" id="hadiths-library-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-hadith-books-title">বিশুদ্ধ হাদিস গ্রন্থসমূহ (আরবি ও বাংলা অর্থসহ)</h2>
-          <span class="pill gold" id="hadiths-count-pill">৮টি গ্রন্থ</span>
-        </div>
-        <div class="grid-3">
-          <div class="field">
-            <label for="hadith-book-sel" id="lbl-hadith-book-sel">হাদিস গ্রন্থ নির্বাচন করুন</label>
-            <select class="select" id="hadith-book-sel">
-              <option value="bukhari">সহীহ আল-বুখারী</option>
-              <option value="muslim">সহীহ মুসলিম</option>
-              <option value="abudawud">সুনান আবু দাউদ</option>
-              <option value="tirmidhi">জামে আত-তিরমিযী</option>
-              <option value="nasai">সুনান আন-নাসায়ী</option>
-              <option value="ibnmajah">সুনান ইবনে মাজাহ</option>
-              <option value="malik">মুয়াত্তা ইমাম মালিক</option>
-              <option value="nawawi">ইমাম নাওয়াওয়ীর ৪০ হাদিস</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="hadith-section-sel" id="lbl-hadith-sec-sel">অধ্যায় (Chapter / Kitab)</label>
-            <select class="select" id="hadith-section-sel"></select>
-          </div>
-          <div class="field">
-            <label for="hadith-search-inp" id="lbl-hadith-search">হাদিস খুঁজুন (নম্বর / শব্দ)</label>
-            <input class="input" id="hadith-search-inp" type="text" placeholder="যেমন: নিয়ত, সালাত, ১..." />
-          </div>
-        </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <span class="brand-subtitle" id="hadith-book-status">অধ্যায় লোড হচ্ছে...</span>
-          <div style="display:flex; gap:8px; align-items:center;">
-            <button type="button" class="btn btn-sm" id="hadith-prev-page">◀ পূর্ববর্তী</button>
-            <span class="pill" id="hadith-page-pill">পৃষ্ঠা ১</span>
-            <button type="button" class="btn btn-sm" id="hadith-next-page">পরবর্তী ▶</button>
-          </div>
-        </div>
-        <div class="stack-sm" id="hadith-book-list"></div>
-        <hr style="border:none; border-top:1px solid var(--border-hairline); width:100%;" />
-        <strong id="lbl-curated-hadiths">নির্বাচিত গুরুত্বপূর্ণ হাদিসসমূহ</strong>
-        <div class="grid-2" id="hadiths-library-list"></div>
       </section>
     </section>
 
@@ -631,7 +579,7 @@
     </button>
     <button type="button" data-tab="quran">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-      <span id="mnav-quran">কুরআন/হাদিস</span>
+      <span id="mnav-quran">কুরআন/কায়দা</span>
     </button>
     <button type="button" data-tab="library">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
