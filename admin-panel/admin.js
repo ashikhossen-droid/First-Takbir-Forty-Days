@@ -1027,11 +1027,11 @@
             const cnt = Number((st.checklist_by_item && st.checklist_by_item[String(it.id)]) || 0);
             if (isSingleDay) {
               return cnt > 0
-                ? `<td style="text-align:center; color:#0f6b4e; font-weight:700; padding:3px;">✓</td>`
-                : `<td style="text-align:center; color:#b91c1c; opacity:0.55; padding:3px;">✕</td>`;
+                ? `<td style="text-align:center; color:var(--accent-primary); font-weight:700; padding:3px;">✓</td>`
+                : `<td style="text-align:center; color:var(--status-danger); opacity:0.65; padding:3px;">✕</td>`;
             }
             const okRatio = cnt >= d.total_days;
-            return `<td style="text-align:center; padding:3px; font-size:0.72rem; font-weight:${cnt > 0 ? "600" : "400"}; color:${okRatio ? "#0f6b4e" : cnt > 0 ? "#854d0e" : "#9ca3af"};">${cnt}</td>`;
+            return `<td style="text-align:center; padding:3px; font-size:0.72rem; font-weight:${cnt > 0 ? "600" : "400"}; color:${okRatio ? "var(--accent-primary)" : cnt > 0 ? "var(--accent-gold)" : "var(--text-muted)"};">${cnt}</td>`;
           })
           .join("");
         return `<tr>
@@ -1904,16 +1904,23 @@
           if (err && err.status === 401) {
             state.token = "";
             state.user = null;
+            state.pendingAvatarUrl = undefined;
             state.batchSummaryData = null;
             state.selectedStudentDetail = null;
             state.notices = [];
             localStorage.removeItem("ft_admin_token");
             if ($("student-inspector")) $("student-inspector").classList.add("hidden");
             if ($("batch-summary-wrap")) $("batch-summary-wrap").innerHTML = "";
+            if ($("batch-summary-meta")) $("batch-summary-meta").textContent = "";
             $("admin-login-view").classList.remove("hidden");
             $("admin-app-view").classList.add("hidden");
             $("admin-logout-btn").classList.add("hidden");
             $("admin-live-pill").classList.add("hidden");
+            if ($("adm-profile-open-btn")) {
+              $("adm-profile-open-btn").classList.add("hidden");
+              $("adm-profile-open-btn").style.display = "none";
+            }
+            if ($("adm-profile-modal")) $("adm-profile-modal").classList.add("hidden");
           }
         });
       }

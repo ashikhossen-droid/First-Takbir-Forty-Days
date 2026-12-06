@@ -896,6 +896,19 @@ textarea {
 
 /* Print Rules: scope printing strictly to #report-40-section / #certificate-card */
 @media print {
+  :root,
+  [data-theme="dark"] {
+    --bg-canvas: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-subtle: #eff3ee;
+    --text-primary: #13201b;
+    --text-secondary: #33463f;
+    --text-muted: #5a6d65;
+    --border-hairline: #dce3dc;
+    --accent-primary: #0f6b4e;
+    --accent-gold: #8a610c;
+    --accent-gold-pill: #7a5308;
+  }
   .institute-strip,
   .topbar,
   .nav-tabs,

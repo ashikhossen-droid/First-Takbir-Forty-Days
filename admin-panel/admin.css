@@ -57,6 +57,11 @@ body {
   overflow-x: hidden;
 }
 
+button, input, select, textarea {
+  font-family: inherit;
+  color: var(--text-primary);
+}
+
 :focus-visible {
   outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
@@ -187,6 +192,20 @@ th { background: var(--bg-subtle); font-weight: 600; }
 }
 
 @media print {
+  :root,
+  [data-theme="dark"] {
+    --bg-canvas: #ffffff;
+    --bg-surface: #ffffff;
+    --bg-subtle: #eff3ee;
+    --text-primary: #13201b;
+    --text-secondary: #33463f;
+    --text-muted: #5a6d65;
+    --border-hairline: #dce3dc;
+    --accent-primary: #0f6b4e;
+    --accent-gold: #8a610c;
+    --accent-gold-pill: #7a5308;
+    --status-danger: #b42318;
+  }
   .institute-strip, .topbar, .nav-tabs, .no-print, #admin-login-view, #admin-toast, #adm-profile-modal {
     display: none !important;
   }

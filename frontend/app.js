@@ -65,6 +65,7 @@
 
   let checklistSyncTimers = {};
   let activeQuranAudio = null;
+  let activeAudioCancel = null;
   let quranPlayAllAbort = false;
   let audioSessionSeq = 0;
   let nisabManuallyEdited = false;
@@ -1447,11 +1448,16 @@
       const finish = (ok) => {
         if (settled) return;
         settled = true;
+        if (activeAudioCancel === cancelFn) {
+          activeAudioCancel = null;
+        }
         if (!keepStopBtn && stopBtnId && $(stopBtnId) && sid === audioSessionSeq) {
           $(stopBtnId).classList.add("hidden");
         }
         resolve(ok);
       };
+      const cancelFn = () => finish(false);
+      activeAudioCancel = cancelFn;
 
       const tryNext = (idx) => {
         if (settled) return;
@@ -1587,6 +1593,11 @@
   function stopQuranAudio() {
     audioSessionSeq += 1;
     quranPlayAllAbort = true;
+    if (activeAudioCancel) {
+      const cancelFn = activeAudioCancel;
+      activeAudioCancel = null;
+      cancelFn();
+    }
     if (activeQuranAudio) {
       clearAudioElement(activeQuranAudio);
       activeQuranAudio = null;
@@ -2177,7 +2188,7 @@
       sel.addEventListener("change", () => {
         stopQuranAudio();
         const sNum = Number(sel.value);
-        if (state.quranMode === "qaida") {
+        if (state.quranMode === "qaida" || (state.quranMode === "ampara" && sNum < 78)) {
           setQuranMode("surah");
         }
         highlightAmparaChip(sNum);
@@ -2186,9 +2197,23 @@
     }
     if (!skipNetwork) {
       loadSurahReader(Number(sel.value || 1));
-    } else if (state.surahCache[Number(sel.value || 1)]) {
+    } else {
       const num = Number(sel.value || 1);
-      renderCachedSurah(num, state.surahCache[num], OFFLINE_SURAHS[num]);
+      if (state.surahCache[num]) {
+        renderCachedSurah(num, state.surahCache[num], OFFLINE_SURAHS[num]);
+      } else if (OFFLINE_SURAHS[num]) {
+        const offline = OFFLINE_SURAHS[num];
+        const startG = OFFLINE_SURAH_START_GLOBAL[num] || 0;
+        renderQuranAyahCards(
+          offline.ayahs.map((a, i) => ({
+            ref: `${num}:${i + 1}`,
+            globalNum: startG ? startG + i : 0,
+            ar: a.ar,
+            tr: a.tr_bn,
+            meaning: state.lang === "bn" ? a.bn : a.en,
+          }))
+        );
+      }
     }
     renderAmparaAndQaida();
     setQuranMode(state.quranMode || "surah");
