@@ -819,8 +819,8 @@ textarea {
     background: var(--bg-surface);
     border-top: 1px solid var(--border-hairline);
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    padding: 4px;
+    grid-template-columns: repeat(5, 1fr);
+    padding: 4px 2px;
   }
   .mobile-bottom-nav button {
     min-height: 52px;
@@ -832,7 +832,9 @@ textarea {
     align-items: center;
     justify-content: center;
     gap: 2px;
-    font-size: 0.72rem;
+    font-size: 0.65rem;
+    line-height: 1.15;
+    padding: 2px;
     cursor: pointer;
   }
   .mobile-bottom-nav button.active {

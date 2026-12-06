@@ -11,7 +11,8 @@ import sqlite3
 from datetime import datetime, timedelta
 from email.message import EmailMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
+import urllib.request
 
 from backup_db import DatabaseBusyError, create_backup, optimize_database
 from db import (
@@ -30,6 +31,8 @@ MAX_BODY_BYTES = 25 * 1024 * 1024
 VALID_WAQTS = ("fajr", "dhuhr", "asr", "maghrib", "isha")
 VALID_PRAYER_STATUSES = ("jamaah_takbir", "jamaah_late", "alone", "alone_ontime", "qaza", "missed")
 BN_DIGIT_TRANS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
+ZAKAT_NISAB_CACHE = {"ts": 0.0, "data": None}
+TROY_OUNCE_GRAMS = 31.1034768
 
 
 class BadRequestError(ValueError):
@@ -378,6 +381,90 @@ class AppHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/health":
                 self.send_json(200, {"status": "ok", "time": now_bd_iso(), "today": today_bd_str()})
+                return
+
+            if path == "/api/tts":
+                text_q = (qs.get("q", [""])[0] or "").strip()
+                lang = (qs.get("lang", ["ar"])[0] or "ar").strip().lower()
+                if lang not in ("ar", "en", "bn"):
+                    lang = "ar"
+                if not text_q or len(text_q) > 250:
+                    self.send_json(400, {"error": "Text query (1-250 chars) required"})
+                    return
+                tts_url = f"https://translate.googleapis.com/translate_tts?ie=UTF-8&tl={lang}&client=gtx&q={quote(text_q)}"
+                try:
+                    req = urllib.request.Request(tts_url, headers={"User-Agent": "Mozilla/5.0"})
+                    with urllib.request.urlopen(req, timeout=10) as resp:
+                        audio_bytes = resp.read()
+                    self.send_bytes(
+                        200,
+                        "audio/mpeg",
+                        audio_bytes,
+                        {"Cache-Control": "public, max-age=86400"},
+                    )
+                except Exception as exc:
+                    self.send_json(502, {"error": f"TTS unavailable: {exc}"})
+                return
+
+            if path == "/api/zakat/nisab":
+                import time
+
+                now_ts = time.time()
+                cached = ZAKAT_NISAB_CACHE.get("data")
+                if cached and (now_ts - ZAKAT_NISAB_CACHE.get("ts", 0.0) < 3600):
+                    self.send_json(200, cached)
+                    return
+
+                date_str = today_bd_str()
+                xau_bdt = 471473.56
+                xag_bdt = 5751.54
+                live_ok = False
+                source_name = "reference-fallback"
+                try:
+                    req_au = urllib.request.Request(
+                        "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json",
+                        headers={"User-Agent": "Mozilla/5.0"},
+                    )
+                    req_ag = urllib.request.Request(
+                        "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json",
+                        headers={"User-Agent": "Mozilla/5.0"},
+                    )
+                    with urllib.request.urlopen(req_au, timeout=8) as r1:
+                        au_json = json.loads(r1.read().decode("utf-8"))
+                    with urllib.request.urlopen(req_ag, timeout=8) as r2:
+                        ag_json = json.loads(r2.read().decode("utf-8"))
+                    au_rate = float(au_json.get("xau", {}).get("bdt") or 0)
+                    ag_rate = float(ag_json.get("xag", {}).get("bdt") or 0)
+                    if au_rate > 0 and ag_rate > 0:
+                        xau_bdt = au_rate
+                        xag_bdt = ag_rate
+                        date_str = str(ag_json.get("date") or au_json.get("date") or date_str)
+                        live_ok = True
+                        source_name = "currency-api-live"
+                except Exception:
+                    pass
+
+                gold_gram_bdt = round(xau_bdt / TROY_OUNCE_GRAMS, 2)
+                silver_gram_bdt = round(xag_bdt / TROY_OUNCE_GRAMS, 2)
+                payload = {
+                    "live": live_ok,
+                    "source": source_name,
+                    "date": date_str,
+                    "today": today_bd_str(),
+                    "currency": "BDT",
+                    "gold_oz_bdt": round(xau_bdt, 2),
+                    "silver_oz_bdt": round(xag_bdt, 2),
+                    "gold_gram_bdt": gold_gram_bdt,
+                    "silver_gram_bdt": silver_gram_bdt,
+                    "silver_595g_bdt": round(silver_gram_bdt * 595),
+                    "silver_612g_bdt": round(silver_gram_bdt * 612.36),
+                    "gold_85g_bdt": round(gold_gram_bdt * 85),
+                    "gold_87g_bdt": round(gold_gram_bdt * 87.48),
+                }
+                if live_ok:
+                    ZAKAT_NISAB_CACHE["ts"] = now_ts
+                    ZAKAT_NISAB_CACHE["data"] = payload
+                self.send_json(200, payload)
                 return
 
             if path == "/api/batches":
@@ -1562,9 +1649,6 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 code = as_str(data.get("access_code")).upper()
                 today = today_bd_str()
-                if not code:
-                    self.send_json(400, {"error": "Class access code required", "error_bn": "ক্লাসরুম হাজিরা কোড লিখুন।"})
-                    return
                 sess = conn.execute(
                     """
                     SELECT * FROM class_sessions
@@ -1573,15 +1657,20 @@ class AppHandler(BaseHTTPRequestHandler):
                     """,
                     (today, user["batch_id"]),
                 ).fetchone()
-                if not sess or sess["access_code"].upper() != code:
-                    self.send_json(
-                        403,
-                        {
-                            "error": "Invalid or inactive classroom code",
-                            "error_bn": "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
-                        },
-                    )
-                    return
+                if sess:
+                    if not code:
+                        self.send_json(400, {"error": "Class access code required", "error_bn": "ক্লাসরুম হাজিরা কোড লিখুন।"})
+                        return
+                    if sess["access_code"].upper() != code:
+                        self.send_json(
+                            403,
+                            {
+                                "error": "Invalid or inactive classroom code",
+                                "error_bn": "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
+                            },
+                        )
+                        return
+                verified_code = code if sess else (code or "AUTO")
                 now = now_bd_iso()
                 client_ip = self.headers.get("X-Forwarded-For") or (self.client_address[0] if self.client_address else "")
                 ua = (self.headers.get("User-Agent") or "")[:180]
@@ -1593,7 +1682,7 @@ class AppHandler(BaseHTTPRequestHandler):
                         verified_code = excluded.verified_code,
                         ip_address = excluded.ip_address
                     """,
-                    (user["id"], user["batch_id"], today, now, code, client_ip, ua),
+                    (user["id"], user["batch_id"], today, now, verified_code, client_ip, ua),
                 )
                 conn.commit()
                 att = conn.execute("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?", (user["id"], today)).fetchone()
@@ -1642,11 +1731,16 @@ class AppHandler(BaseHTTPRequestHandler):
                 batch_raw = "" if raw_bid is None else as_str(raw_bid)
                 batch_id = parse_int(batch_raw, field_name="batch_id") if batch_raw and batch_raw != "all" else None
                 session_date = as_str(data.get("session_date")) or today_bd_str()
-                access_code = as_str(data.get("access_code")).upper() or f"{secrets.randbelow(9000) + 1000}"
+                mode = as_str(data.get("mode")).lower()
                 if batch_id is None:
                     conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL", (session_date,))
                 else:
                     conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id = ?", (session_date, batch_id))
+                if mode == "auto":
+                    conn.commit()
+                    self.send_json(200, {"ok": True, "mode": "auto", "batch_id": batch_id, "session_date": session_date})
+                    return
+                access_code = as_str(data.get("access_code")).upper() or f"{secrets.randbelow(9000) + 1000}"
                 now = now_bd_iso()
                 cur = conn.execute(
                     "INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
@@ -2281,6 +2375,47 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 conn.commit()
                 self.send_json(200, {"ok": True, "batch_id": batch_id})
+                return
+
+            if path == "/api/admin/users":
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                name = as_str(data.get("name"))
+                roll = as_str(data.get("roll")) or "ADM"
+                contact = normalize_contact(as_str(data.get("contact")))
+                password = as_str(data.get("password"))
+                role = as_str(data.get("role")) or "admin"
+                batch_raw = as_str(data.get("batch_id"))
+                if not name or not contact or len(password) < 4:
+                    self.send_json(400, {"error": "Name, valid contact, and password (min 4 chars) required", "error_bn": "নাম, জিমেইল/মোবাইল এবং পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) লিখুন।"})
+                    return
+                valid, contact_type = is_valid_contact(contact)
+                if not valid:
+                    self.send_json(400, {"error": "Invalid Gmail/email or mobile number", "error_bn": "সঠিক জিমেইল অথবা মোবাইল নম্বর দিন।"})
+                    return
+                if role not in ("student", "scholar", "admin"):
+                    self.send_json(400, {"error": "Invalid role"})
+                    return
+                if conn.execute("SELECT id FROM users WHERE contact = ?", (contact,)).fetchone():
+                    self.send_json(409, {"error": "Account already exists", "error_bn": "এই জিমেইল বা মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট রয়েছে।"})
+                    return
+                batch_id = parse_int(batch_raw, field_name="batch_id") if batch_raw else conn.execute("SELECT id FROM batches ORDER BY id LIMIT 1").fetchone()[0]
+                if not conn.execute("SELECT id FROM batches WHERE id = ?", (batch_id,)).fetchone():
+                    self.send_json(400, {"error": "Invalid batch_id"})
+                    return
+                now = now_bd_iso()
+                today = today_bd_str()
+                default_times = json.dumps({"fajr": "05:15", "dhuhr": "13:15", "asr": "16:15", "maghrib": "17:25", "isha": "19:30"})
+                cur = conn.execute(
+                    """
+                    INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, approval_status, start_date, prayer_times_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'approved', ?, ?, ?)
+                    """,
+                    (name, roll, batch_id, contact, contact_type, hash_password(password), role, today, default_times, now),
+                )
+                conn.commit()
+                self.send_json(201, {"ok": True, "id": cur.lastrowid, "role": role})
                 return
 
             if path.startswith("/api/admin/users/") and path.endswith("/role"):

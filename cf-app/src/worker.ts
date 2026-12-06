@@ -316,6 +316,86 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				});
 			}
 
+			if (path === "/api/tts") {
+				const textQ = asStr(url.searchParams.get("q")).trim();
+				const rawLang = asStr(url.searchParams.get("lang"), "ar").trim().toLowerCase();
+				const lang = rawLang === "en" || rawLang === "bn" ? rawLang : "ar";
+				if (!textQ || textQ.length > 250) {
+					return jsonResponse(400, { error: "Text query (1-250 chars) required" });
+				}
+				const ttsUrl = `https://translate.googleapis.com/translate_tts?ie=UTF-8&tl=${lang}&client=gtx&q=${encodeURIComponent(textQ)}`;
+				try {
+					const up = await fetch(ttsUrl, {
+						headers: { "User-Agent": "Mozilla/5.0" },
+					});
+					if (!up.ok) {
+						return jsonResponse(502, { error: `TTS upstream HTTP ${up.status}` });
+					}
+					const buf = await up.arrayBuffer();
+					return new Response(buf, {
+						status: 200,
+						headers: {
+							"Access-Control-Allow-Origin": "*",
+							"Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+							"Access-Control-Allow-Headers": "Content-Type, Authorization",
+							"Content-Type": "audio/mpeg",
+							"Cache-Control": "public, max-age=86400",
+						},
+					});
+				} catch (err) {
+					return jsonResponse(502, { error: "TTS unavailable" });
+				}
+			}
+
+			if (path === "/api/zakat/nisab") {
+				let dateStr = todayBdStr();
+				let xauBdt = 471473.56;
+				let xagBdt = 5751.54;
+				let liveOk = false;
+				let sourceName = "reference-fallback";
+				try {
+					const [rAu, rAg] = await Promise.all([
+						fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xau.json", {
+							headers: { "User-Agent": "Mozilla/5.0" },
+						}),
+						fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/xag.json", {
+							headers: { "User-Agent": "Mozilla/5.0" },
+						}),
+					]);
+					if (rAu.ok && rAg.ok) {
+						const auJson = (await rAu.json()) as { date?: string; xau?: { bdt?: number } };
+						const agJson = (await rAg.json()) as { date?: string; xag?: { bdt?: number } };
+						const auRate = Number(auJson?.xau?.bdt || 0);
+						const agRate = Number(agJson?.xag?.bdt || 0);
+						if (auRate > 0 && agRate > 0) {
+							xauBdt = auRate;
+							xagBdt = agRate;
+							dateStr = String(agJson?.date || auJson?.date || dateStr);
+							liveOk = true;
+							sourceName = "currency-api-live";
+						}
+					}
+				} catch {}
+				const TROY_OZ_G = 31.1034768;
+				const goldGramBdt = Math.round((xauBdt / TROY_OZ_G) * 100) / 100;
+				const silverGramBdt = Math.round((xagBdt / TROY_OZ_G) * 100) / 100;
+				return jsonResponse(200, {
+					live: liveOk,
+					source: sourceName,
+					date: dateStr,
+					today: todayBdStr(),
+					currency: "BDT",
+					gold_oz_bdt: Math.round(xauBdt * 100) / 100,
+					silver_oz_bdt: Math.round(xagBdt * 100) / 100,
+					gold_gram_bdt: goldGramBdt,
+					silver_gram_bdt: silverGramBdt,
+					silver_595g_bdt: Math.round(silverGramBdt * 595),
+					silver_612g_bdt: Math.round(silverGramBdt * 612.36),
+					gold_85g_bdt: Math.round(goldGramBdt * 85),
+					gold_87g_bdt: Math.round(goldGramBdt * 87.48),
+				});
+			}
+
 			if (path === "/api/batches") {
 				const rows = await db
 					.prepare(
@@ -1657,12 +1737,6 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if ("error" in auth) return auth.error;
 				const code = asStr(data.access_code).toUpperCase();
 				const today = todayBdStr();
-				if (!code) {
-					return jsonResponse(400, {
-						error: "Class access code required",
-						error_bn: "ক্লাসরুম হাজিরা কোড লিখুন।",
-					});
-				}
 				const sess = await db
 					.prepare(
 						`SELECT * FROM class_sessions
@@ -1671,12 +1745,21 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					)
 					.bind(today, auth.user.batch_id)
 					.first<{ id: number; access_code: string }>();
-				if (!sess || sess.access_code.toUpperCase() !== code) {
-					return jsonResponse(403, {
-						error: "Invalid or inactive classroom code",
-						error_bn: "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
-					});
+				if (sess) {
+					if (!code) {
+						return jsonResponse(400, {
+							error: "Class access code required",
+							error_bn: "ক্লাসরুম হাজিরা কোড লিখুন।",
+						});
+					}
+					if (sess.access_code.toUpperCase() !== code) {
+						return jsonResponse(403, {
+							error: "Invalid or inactive classroom code",
+							error_bn: "ক্লাসরুম হাজিরা কোডটি সঠিক নয় অথবা আজকের ক্লাস সেশন এখনো চালু হয়নি।",
+						});
+					}
 				}
+				const verifiedCode = sess ? code : (code || "AUTO");
 				const now = nowBdIso();
 				const ip =
 					request.headers.get("CF-Connecting-IP") ||
@@ -1691,7 +1774,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						     verified_code = excluded.verified_code,
 						     ip_address = excluded.ip_address`,
 					)
-					.bind(auth.user.id, auth.user.batch_id, today, now, code, ip, ua)
+					.bind(auth.user.id, auth.user.batch_id, today, now, verifiedCode, ip, ua)
 					.run();
 				const att = await db
 					.prepare("SELECT * FROM class_attendance WHERE user_id = ? AND session_date = ?")
@@ -1748,7 +1831,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const batchId =
 					batchRaw && batchRaw !== "all" ? parseIntStrict(batchRaw, undefined, "batch_id") : null;
 				const sessionDate = asStr(data.session_date) || todayBdStr();
-				const accessCode = asStr(data.access_code).toUpperCase() || randomOtp6().slice(0, 4);
+				const mode = asStr(data.mode).toLowerCase();
 				if (batchId === null) {
 					await db
 						.prepare("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL")
@@ -1760,6 +1843,10 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						.bind(sessionDate, batchId)
 						.run();
 				}
+				if (mode === "auto") {
+					return jsonResponse(200, { ok: true, mode: "auto", batch_id: batchId, session_date: sessionDate });
+				}
+				const accessCode = asStr(data.access_code).toUpperCase() || randomOtp6().slice(0, 4);
 				const ins = await db
 					.prepare(
 						"INSERT INTO class_sessions (batch_id, session_date, access_code, is_active, created_by, created_at) VALUES (?, ?, ?, 1, ?, ?)",
@@ -2504,6 +2591,69 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					return jsonResponse(404, { error: "Resource not found" });
 				}
 				return jsonResponse(200, { ok: true, batch_id: batchId });
+			}
+
+			if (path === "/api/admin/users") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const name = asStr(data.name);
+				const roll = asStr(data.roll) || "ADM";
+				const contact = normalizeContact(asStr(data.contact));
+				const password = asStr(data.password);
+				const role = asStr(data.role) || "admin";
+				const batchRaw = asStr(data.batch_id);
+				if (!name || !contact || password.length < 4) {
+					return jsonResponse(400, {
+						error: "Name, valid contact, and password (min 4 chars) required",
+						error_bn: "নাম, জিমেইল/মোবাইল এবং পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর) লিখুন।",
+					});
+				}
+				const { valid, contactType } = isValidContact(contact);
+				if (!valid) {
+					return jsonResponse(400, {
+						error: "Invalid Gmail/email or mobile number",
+						error_bn: "সঠিক জিমেইল অথবা মোবাইল নম্বর দিন।",
+					});
+				}
+				if (!["student", "scholar", "admin"].includes(role)) {
+					return jsonResponse(400, { error: "Invalid role" });
+				}
+				const dup = await db.prepare("SELECT id FROM users WHERE contact = ?").bind(contact).first();
+				if (dup) {
+					return jsonResponse(409, {
+						error: "Account already exists",
+						error_bn: "এই জিমেইল বা মোবাইল নম্বর দিয়ে আগেই অ্যাকাউন্ট রয়েছে।",
+					});
+				}
+				let batchId: number;
+				if (batchRaw) {
+					batchId = parseIntStrict(batchRaw, undefined, "batch_id");
+				} else {
+					const firstB = await db.prepare("SELECT id FROM batches ORDER BY id LIMIT 1").first<{ id: number }>();
+					batchId = firstB?.id ?? 1;
+				}
+				const bExists = await db.prepare("SELECT id FROM batches WHERE id = ?").bind(batchId).first();
+				if (!bExists) {
+					return jsonResponse(400, { error: "Invalid batch_id" });
+				}
+				const now = nowBdIso();
+				const today = todayBdStr();
+				const defaultTimes = JSON.stringify({
+					fajr: "05:15",
+					dhuhr: "13:15",
+					asr: "16:15",
+					maghrib: "17:25",
+					isha: "19:30",
+				});
+				const pwHash = await hashPassword(password);
+				const ins = await db
+					.prepare(
+						`INSERT INTO users (name, roll, batch_id, contact, contact_type, password_hash, role, is_verified, approval_status, start_date, prayer_times_json, created_at)
+						 VALUES (?, ?, ?, ?, ?, ?, ?, 1, 'approved', ?, ?, ?)`,
+					)
+					.bind(name, roll, batchId, contact, contactType, pwHash, role, today, defaultTimes, now)
+					.run();
+				return jsonResponse(201, { ok: true, id: ins.meta.last_row_id, role });
 			}
 
 			if (path.startsWith("/api/admin/users/") && path.endsWith("/role")) {

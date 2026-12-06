@@ -1043,6 +1043,15 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 			).status,
 		).toBe(400);
 
+		// Auto attendance works with blank code when no session lock is active
+		const autoAtt = await apiJson("/api/attendance/check-in", {
+			method: "POST",
+			token: sToken3,
+			body: { access_code: "" },
+		});
+		expect(autoAtt.status).toBe(200);
+		expect((autoAtt.data as { attendance: { verified_code: string } }).attendance.verified_code).toBe("AUTO");
+
 		const sess1 = await apiJson("/api/admin/attendance/session", {
 			method: "POST",
 			token: aToken,
@@ -1104,6 +1113,35 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 				r.title_bn.includes("শায়খ আহমাদুল্লাহ"),
 			),
 		).toBe(true);
+
+		expect(
+			(
+				await apiJson("/api/admin/users", {
+					method: "POST",
+					token: scholarToken,
+					body: { name: "Fake Adm", contact: "fakeadm@gmail.com", password: "pass12", role: "admin" },
+				})
+			).status,
+		).toBe(403);
+		const cuRes = await apiJson("/api/admin/users", {
+			method: "POST",
+			token: aToken,
+			body: { name: "Second Admin", roll: "ADM-02", contact: "adm2@gmail.com", password: "adm2pass", role: "admin" },
+		});
+		expect(cuRes.status).toBe(201);
+		const adm2Login = await apiJson("/api/auth/login", {
+			method: "POST",
+			body: { contact: "adm2@gmail.com", password: "adm2pass" },
+		});
+		expect(adm2Login.status).toBe(200);
+		expect((adm2Login.data as { user: { role: string } }).user.role).toBe("admin");
+
+		// TTS validation + Zakat live Nisab endpoint
+		expect((await apiJson("/api/tts?q=")).status).toBe(400);
+		const nisabRes = await apiJson("/api/zakat/nisab");
+		expect(nisabRes.status).toBe(200);
+		expect((nisabRes.data as { silver_595g_bdt: number }).silver_595g_bdt).toBeGreaterThan(0);
+		expect((nisabRes.data as { gold_87g_bdt: number }).gold_87g_bdt).toBeGreaterThan(0);
 
 		expect(
 			(await apiJson(`/api/admin/students/${sid}/reset-data`, { method: "POST", token: aToken, body: {} }))

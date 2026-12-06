@@ -17,6 +17,7 @@
     recentReasons: [],
     needsAttention: [],
     students: [],
+    checklistItems: [],
     selectedStudentDetail: null,
     resources: [],
     quizAttempts: [],
@@ -184,7 +185,11 @@
     $("lbl-admin-contact").textContent = bn ? "অ্যাডমিন জিমেইল / মোবাইল" : "Admin Gmail / Mobile";
     $("lbl-admin-pass").textContent = bn ? "পাসওয়ার্ড" : "Password";
     $("btn-admin-signin").textContent = bn ? "অ্যাডমিন প্যানেলে প্রবেশ করুন" : "Sign In to Admin Panel";
-    if ($("demo-admin-btn")) $("demo-admin-btn").textContent = bn ? "ডেমো অ্যাডমিন লগইন" : "Demo Admin Login";
+    if ($("lbl-adm-reg-note")) {
+      $("lbl-adm-reg-note").textContent = bn
+        ? "নিরাপত্তার কারণে অ্যাডমিন প্যানেলে সরাসরি পাবলিক রেজিস্ট্রেশন নেই। লগইন করার পর ড্যাশবোর্ড থেকে একাধিক নতুন অ্যাডমিন বা স্কলার যুক্ত করা যাবে।"
+        : "For security, public self-registration is disabled for admins. Sign in to add more Admins or Scholars from the Dashboard.";
+    }
     if ($("adm-show-forgot-btn")) $("adm-show-forgot-btn").textContent = bn ? "পাসওয়ার্ড ভুলে গেছেন?" : "Forgot Password?";
     if ($("lbl-adm-forgot-title")) $("lbl-adm-forgot-title").textContent = bn ? "অ্যাডমিন পাসওয়ার্ড রিসেট (OTP)" : "Admin Password Reset (OTP)";
     if ($("lbl-adm-forgot-contact")) $("lbl-adm-forgot-contact").textContent = bn ? "অ্যাডমিন জিমেইল বা মোবাইল" : "Admin Gmail or Mobile";
@@ -257,7 +262,7 @@
     $("lbl-adm-p-dua").textContent = bn ? "সালাতের পরের দোয়া" : "Post-Salah Dua";
     $("lbl-adm-p-kalima").textContent = bn ? "তাসবিহ / কালেমা" : "Tasbih / Kalima";
     $("btn-adm-save-prayer").textContent = bn ? "সালাত সংরক্ষণ / সংশোধন করুন" : "Save / Override Prayer";
-    $("lbl-inspector-cl-h").textContent = bn ? "৪ মাসের দৈনিক আমল ও কারণসমূহ" : "4-Month Daily Deeds & Reasons";
+    $("lbl-inspector-cl-h").textContent = bn ? "৪ মাসের দৈনিক আমল (২৫টি চেকলিস্ট)" : "4-Month Daily Deeds (All 25 Checklist)";
     $("lbl-inspector-extras-h").textContent = bn ? "দৈনিক রোজা, কুরআন ও জার্নাল" : "Daily Fasting, Qur'an & Journal";
     $("lbl-inspector-feedback-h").textContent = bn ? "প্রেরিত ফিডব্যাক / পরামর্শ" : "Sent Feedback";
     $("lbl-inspector-quizzes-h").textContent = bn ? "কুইজ ফলাফল" : "Quiz Scores";
@@ -291,6 +296,15 @@
     $("lbl-notice-body").textContent = bn ? "বিস্তারিত" : "Details";
     $("btn-send-notice").textContent = bn ? "নোটিশ পাঠান" : "Send Notice";
     $("lbl-qa-panel").textContent = bn ? "উস্তাদ ও স্কলার প্রশ্নোত্তর প্যানেল" : "Ustad & Scholar Q&A Panel";
+
+    if ($("lbl-adm-create-user")) $("lbl-adm-create-user").textContent = bn ? "নতুন অ্যাডমিন / স্কলার / শিক্ষার্থী যোগ করুন" : "Add New Admin / Scholar / Student";
+    if ($("lbl-cu-name")) $("lbl-cu-name").textContent = bn ? "পূর্ণ নাম" : "Full Name";
+    if ($("lbl-cu-contact")) $("lbl-cu-contact").textContent = bn ? "জিমেইল / মোবাইল নম্বর" : "Gmail / Mobile";
+    if ($("lbl-cu-pw")) $("lbl-cu-pw").textContent = bn ? "পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "Password (min 4 chars)";
+    if ($("lbl-cu-role")) $("lbl-cu-role").textContent = bn ? "ভূমিকা (Role)" : "Role";
+    if ($("lbl-cu-batch")) $("lbl-cu-batch").textContent = bn ? "ব্যাচ" : "Batch";
+    if ($("lbl-cu-roll")) $("lbl-cu-roll").textContent = bn ? "আইডি / রোল" : "ID / Roll";
+    if ($("btn-cu-submit")) $("btn-cu-submit").textContent = bn ? "নতুন অ্যাকাউন্ট তৈরি করুন" : "Create Account";
 
     applyTheme();
     if (state.token) renderAll();
@@ -381,6 +395,11 @@
         el.value = def;
       }
     });
+    if ($("cu-batch")) {
+      const prevCu = $("cu-batch").value;
+      $("cu-batch").innerHTML = state.batches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
+      if (prevCu && [...$("cu-batch").options].some((o) => o.value === prevCu)) $("cu-batch").value = prevCu;
+    }
 
     // Teacher Mentor Lists
     $("attention-list").innerHTML = state.needsAttention.length
@@ -516,10 +535,37 @@
     });
   }
 
+  function populateInspectorDaySelect(bn) {
+    const daySel = $("inspector-day-filter");
+    if (!daySel) return;
+    const prev = daySel.value || "1";
+    let opts = "";
+    for (let d = 1; d <= 30; d++) {
+      opts += `<option value="${d}">${bn ? `দিন ${d}` : `Day ${d}`}</option>`;
+    }
+    opts += `<option value="history">${bn ? "সব লগ ইতিহাস" : "All Logged History"}</option>`;
+    daySel.innerHTML = opts;
+    if ([...daySel.options].some((o) => o.value === prev)) {
+      daySel.value = prev;
+    } else {
+      daySel.value = "1";
+    }
+  }
+
   async function inspectStudent(sid) {
     try {
       const data = await api(`/api/admin/students/${sid}`);
       state.selectedStudentDetail = data;
+      populateInspectorDaySelect(state.lang === "bn");
+      const logs = data.checklist || [];
+      if (logs.length > 0) {
+        const latest = logs[logs.length - 1];
+        if ($("inspector-month-filter")) $("inspector-month-filter").value = String(latest.month_number || 1);
+        if ($("inspector-day-filter")) $("inspector-day-filter").value = String(latest.day_of_month || 1);
+      } else {
+        if ($("inspector-month-filter")) $("inspector-month-filter").value = "1";
+        if ($("inspector-day-filter")) $("inspector-day-filter").value = "1";
+      }
       renderStudentInspector();
       $("student-inspector").classList.remove("hidden");
       $("student-inspector").scrollIntoView({ behavior: "smooth" });
@@ -540,6 +586,7 @@
     $("inspector-meta").innerHTML = `
       <span class="pill success">${bn ? "তাকবীরে উলা" : "Takbir-e-Ula"}: ${stats.total_takbir}/200</span>
       <span class="pill gold">${bn ? "স্ট্রিক" : "Streak"}: ${stats.streak} ${bn ? "দিন" : "Days"}</span>
+      <span class="pill">${bn ? "শুরু" : "Started"}: ${escapeHtml(student.start_date || "—")}</span>
       <span class="pill">${bn ? "যোগাযোগ" : "Contact"}: ${escapeHtml(student.contact)}</span>
       <span class="pill">${bn ? "কুইজ" : "Quizzes"}: ${quiz_attempts.length}</span>
     `;
@@ -573,23 +620,62 @@
       });
     });
 
-    const mFilter = $("inspector-month-filter").value;
-    const filteredCl = mFilter === "all" ? checklist : checklist.filter((c) => String(c.month_number) === mFilter);
-    $("inspector-checklist").innerHTML = filteredCl.length
-      ? `<table><thead><tr><th>M/D</th><th>${bn ? "আমল" : "Deed"}</th><th>${bn ? "অবস্থা" : "Status"}</th><th>${bn ? "সংখ্যা" : "Count"}</th><th>${bn ? "কারণ / নোট" : "Reason / Note"}</th><th>${bn ? "সময়" : "Submitted At"}</th></tr></thead>
-         <tbody>${filteredCl
-           .map(
-             (c) => `<tr>
-               <td>M${c.month_number}-D${c.day_of_month}</td>
-               <td>${escapeHtml(bn ? c.title_bn : c.title_en)}</td>
-               <td>${c.completed ? (bn ? "✓ সম্পন্ন" : "✓ Done") : (bn ? "বাকি" : "Pending")}</td>
-               <td>${c.count_value}</td>
-               <td>${escapeHtml(c.description || "—")}</td>
-               <td><small>${escapeHtml(c.updated_at || "—")}</small></td>
-             </tr>`
-           )
-           .join("")}</tbody></table>`
-      : `<p class="brand-subtitle">${bn ? "এখনো কোনো দৈনিক আমল রেকর্ড করা হয়নি।" : "No checklist deeds recorded yet."}</p>`;
+    const mFilter = $("inspector-month-filter").value || "1";
+    populateInspectorDaySelect(bn);
+    const dFilter = $("inspector-day-filter")?.value || "1";
+    const clBox = $("inspector-checklist");
+    const scorePill = $("inspector-cl-score-pill");
+
+    if (mFilter !== "all" && dFilter !== "history" && state.checklistItems && state.checklistItems.length) {
+      const dayLogs = checklist.filter(
+        (c) => String(c.month_number) === mFilter && String(c.day_of_month) === dFilter
+      );
+      const byItemId = new Map(dayLogs.map((c) => [Number(c.item_id), c]));
+      let doneCnt = 0;
+      const rowsHtml = state.checklistItems
+        .map((item) => {
+          const log = byItemId.get(Number(item.id));
+          const isDone = !!(log && log.completed);
+          if (isDone) doneCnt += 1;
+          const badge = isDone
+            ? `<span class="pill success" style="padding:2px 8px; font-size:0.75rem;">${bn ? "✓ করেছে" : "✓ Done"}</span>`
+            : `<span class="pill warn" style="padding:2px 8px; font-size:0.75rem;">${bn ? "✕ করেনি" : "✕ Not Done"}</span>`;
+          return `<tr>
+            <td><strong>${item.id}</strong></td>
+            <td>${escapeHtml(bn ? item.title_bn : item.title_en)}</td>
+            <td>${badge}</td>
+            <td>${log ? log.count_value : 0}</td>
+            <td>${escapeHtml((log && log.description) || "—")}</td>
+            <td><small>${escapeHtml((log && log.updated_at) || "—")}</small></td>
+          </tr>`;
+        })
+        .join("");
+      if (scorePill) {
+        scorePill.textContent = `M${mFilter}-D${dFilter}: ${doneCnt} / ${state.checklistItems.length}`;
+      }
+      clBox.innerHTML = `<table><thead><tr><th>#</th><th>${bn ? "আমল (২৫টি)" : "Deed (25 Items)"}</th><th>${bn ? "অবস্থা" : "Status"}</th><th>${bn ? "সংখ্যা" : "Count"}</th><th>${bn ? "কারণ / নোট" : "Reason / Note"}</th><th>${bn ? "সময়" : "Time"}</th></tr></thead><tbody>${rowsHtml}</tbody></table>`;
+    } else {
+      const filteredCl = mFilter === "all" ? checklist : checklist.filter((c) => String(c.month_number) === mFilter);
+      if (scorePill) {
+        const doneHist = filteredCl.filter((c) => c.completed).length;
+        scorePill.textContent = `${bn ? "মোট লগ" : "Logs"}: ${doneHist}`;
+      }
+      clBox.innerHTML = filteredCl.length
+        ? `<table><thead><tr><th>M/D</th><th>${bn ? "আমল" : "Deed"}</th><th>${bn ? "অবস্থা" : "Status"}</th><th>${bn ? "সংখ্যা" : "Count"}</th><th>${bn ? "কারণ / নোট" : "Reason / Note"}</th><th>${bn ? "সময়" : "Submitted At"}</th></tr></thead>
+           <tbody>${filteredCl
+             .map(
+               (c) => `<tr>
+                 <td>M${c.month_number}-D${c.day_of_month}</td>
+                 <td>${escapeHtml(bn ? c.title_bn : c.title_en)}</td>
+                 <td>${c.completed ? (bn ? "✓ করেছে" : "✓ Done") : (bn ? "✕ করেনি" : "✕ Pending")}</td>
+                 <td>${c.count_value}</td>
+                 <td>${escapeHtml(c.description || "—")}</td>
+                 <td><small>${escapeHtml(c.updated_at || "—")}</small></td>
+               </tr>`
+             )
+             .join("")}</tbody></table>`
+        : `<p class="brand-subtitle">${bn ? "এখনো কোনো দৈনিক আমল রেকর্ড করা হয়নি।" : "No checklist deeds recorded yet."}</p>`;
+    }
 
     // Render Extras, Feedback, and Quiz Attempts inside Student Inspector
     if ($("inspector-extras")) {
@@ -809,14 +895,24 @@
         $("adm-att-active-code-pill").textContent = `${bn ? "সক্রিয় কোড" : "Active Code"}: ${s0.access_code} (${bLabel})`;
         $("adm-att-active-code-pill").className = "pill success";
       } else {
-        $("adm-att-active-code-pill").textContent = bn ? "আজ কোনো সেশন চালু হয়নি" : "No session started";
+        $("adm-att-active-code-pill").textContent = bn ? "স্বয়ংক্রিয় হাজিরা চালু (কোড ছাড়াই Check-In)" : "Auto Attendance Active (1-Tap Check-In)";
         $("adm-att-active-code-pill").className = "pill gold";
       }
     }
     if ($("admin-attendance-table")) {
       const rows = data.attendance || [];
+      const calcDur = (cin, cout) => {
+        if (!cin || !cout) return "—";
+        const ms = Date.parse(cout) - Date.parse(cin);
+        if (!Number.isFinite(ms) || ms < 0) return "—";
+        const mins = Math.round(ms / 60000);
+        if (mins < 60) return bn ? `${mins} মিঃ` : `${mins}m`;
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return bn ? `${h} ঘঃ ${m} মিঃ` : `${h}h ${m}m`;
+      };
       $("admin-attendance-table").innerHTML = rows.length
-        ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "প্রবেশ (Check-In)" : "Check-In"}</th><th>${bn ? "প্রস্থান (Check-Out)" : "Check-Out"}</th><th>${bn ? "কোড ও IP" : "Code & IP"}</th></tr></thead>
+        ? `<table><thead><tr><th>${bn ? "শিক্ষার্থী" : "Student"}</th><th>${bn ? "ব্যাচ" : "Batch"}</th><th>${bn ? "প্রবেশ (Check-In)" : "Check-In"}</th><th>${bn ? "প্রস্থান (Check-Out)" : "Check-Out"}</th><th>${bn ? "সময়কাল" : "Duration"}</th><th>${bn ? "মোড ও IP" : "Mode & IP"}</th></tr></thead>
            <tbody>${rows
              .map(
                (r) => `<tr>
@@ -824,11 +920,12 @@
                  <td>${escapeHtml(r.batch_name)}</td>
                  <td><span class="pill success">${escapeHtml(r.check_in_at)}</span></td>
                  <td>${r.check_out_at ? `<span class="pill">${escapeHtml(r.check_out_at)}</span>` : `<span class="pill warn">${bn ? "ক্লাসে আছে" : "In Class"}</span>`}</td>
-                 <td><small>${escapeHtml(r.verified_code)} • ${escapeHtml(r.ip_address || "—")}</small></td>
+                 <td><strong>${calcDur(r.check_in_at, r.check_out_at)}</strong></td>
+                 <td><small>${escapeHtml(r.verified_code || "AUTO")} • ${escapeHtml(r.ip_address || "—")}</small></td>
                </tr>`
              )
              .join("")}</tbody></table>`
-        : `<p class="brand-subtitle">${bn ? "এই তারিখে এখনো কোনো হাজিরা রেকর্ড হয়নি।" : "No attendance logged for this date."}</p>`;
+        : `<p class="brand-subtitle">${bn ? "এই তারিখে এখনো কোনো হাজিরা রেকর্ড হয়নি। শিক্ষার্থীরা Check-In করলে সাথে সাথে এখানে প্রবেশ/প্রস্থান সময় দেখাবে।" : "No attendance logged for this date yet. Check-Ins appear here in real time."}</p>`;
     }
   }
 
@@ -944,7 +1041,7 @@
     if ($("sum-end-date") && !$("sum-end-date").value) $("sum-end-date").value = today;
     const attBid = $("att-batch")?.value || "all";
     const attDt = $("att-date")?.value || today;
-    const [meRes, ov, st, res, qa, att, clsAtt] = await Promise.all([
+    const [meRes, ov, st, res, qa, att, clsAtt, itemsRes] = await Promise.all([
       api("/api/me"),
       api("/api/admin/overview"),
       api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
@@ -952,6 +1049,7 @@
       api("/api/qa"),
       api("/api/admin/quiz-attempts"),
       api(`/api/admin/attendance?batch_id=${encodeURIComponent(attBid)}&date=${encodeURIComponent(attDt)}`),
+      state.checklistItems.length ? Promise.resolve({ items: state.checklistItems }) : api("/api/checklist/items"),
     ]);
     state.user = meRes.user || state.user;
     state.batches = ov.batches || [];
@@ -963,6 +1061,7 @@
     state.qa = qa.questions || [];
     state.quizAttempts = att.attempts || [];
     state.attendanceData = clsAtt || state.attendanceData;
+    state.checklistItems = itemsRes.items || state.checklistItems;
 
     $("admin-login-view").classList.add("hidden");
     $("admin-app-view").classList.remove("hidden");
@@ -999,7 +1098,16 @@
     });
     $("theme-toggle").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
-      applyTheme();
+      if ($("lbl-adm-create-user")) $("lbl-adm-create-user").textContent = bn ? "নতুন অ্যাডমিন / স্কলার / শিক্ষার্থী যোগ করুন" : "Add New Admin / Scholar / Student";
+    if ($("lbl-cu-name")) $("lbl-cu-name").textContent = bn ? "পূর্ণ নাম" : "Full Name";
+    if ($("lbl-cu-contact")) $("lbl-cu-contact").textContent = bn ? "জিমেইল / মোবাইল নম্বর" : "Gmail / Mobile";
+    if ($("lbl-cu-pw")) $("lbl-cu-pw").textContent = bn ? "পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)" : "Password (min 4 chars)";
+    if ($("lbl-cu-role")) $("lbl-cu-role").textContent = bn ? "ভূমিকা (Role)" : "Role";
+    if ($("lbl-cu-batch")) $("lbl-cu-batch").textContent = bn ? "ব্যাচ" : "Batch";
+    if ($("lbl-cu-roll")) $("lbl-cu-roll").textContent = bn ? "আইডি / রোল" : "ID / Roll";
+    if ($("btn-cu-submit")) $("btn-cu-submit").textContent = bn ? "নতুন অ্যাকাউন্ট তৈরি করুন" : "Create Account";
+
+    applyTheme();
     });
     document.querySelectorAll("[data-atab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.atab));
@@ -1027,14 +1135,6 @@
         $("admin-login-err").classList.remove("hidden");
       }
     });
-
-    if ($("demo-admin-btn")) {
-      $("demo-admin-btn").addEventListener("click", () => {
-        $("admin-contact").value = "admin@firsttakbir.org";
-        $("admin-password").value = "admin123";
-        $("admin-login-form").dispatchEvent(new Event("submit"));
-      });
-    }
 
     $("admin-logout-btn").addEventListener("click", async () => {
       try {
@@ -1238,6 +1338,32 @@
     $("print-admin-btn").addEventListener("click", () => window.print());
     $("close-inspector-btn").addEventListener("click", () => $("student-inspector").classList.add("hidden"));
     $("inspector-month-filter").addEventListener("change", renderStudentInspector);
+    if ($("inspector-day-filter")) $("inspector-day-filter").addEventListener("change", renderStudentInspector);
+
+    if ($("admin-create-user-form")) {
+      $("admin-create-user-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/admin/users", {
+            method: "POST",
+            body: {
+              name: $("cu-name").value.trim(),
+              contact: $("cu-contact").value.trim(),
+              password: $("cu-password").value,
+              role: $("cu-role").value,
+              batch_id: $("cu-batch").value,
+              roll: $("cu-roll").value.trim(),
+            },
+          });
+          $("admin-create-user-form").reset();
+          if ($("cu-roll")) $("cu-roll").value = "ADM-02";
+          showToast(bn() ? "নতুন অ্যাকাউন্ট তৈরি হয়েছে" : "Account created");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     const syncAdminPrayerFields = () => {
       if (!state.selectedStudentDetail) return;
@@ -1582,6 +1708,24 @@
       });
       $("att-batch").addEventListener("change", loadAdminAttendance);
       $("att-date").addEventListener("change", loadAdminAttendance);
+      if ($("btn-auto-att-mode")) {
+        $("btn-auto-att-mode").addEventListener("click", async () => {
+          try {
+            await api("/api/admin/attendance/session", {
+              method: "POST",
+              body: {
+                batch_id: $("att-batch").value,
+                session_date: $("att-date").value || todayLocalStr(),
+                mode: "auto",
+              },
+            });
+            showToast(bn() ? "স্বয়ংক্রিয় হাজিরা (কোড ছাড়া Check-In) চালু হয়েছে" : "Auto attendance mode activated");
+            await loadAdminAttendance();
+          } catch (err) {
+            showToast(err.message);
+          }
+        });
+      }
     }
 
     if ($("res-file")) {

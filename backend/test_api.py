@@ -747,6 +747,10 @@ def main():
                 token=a_token,
             )
 
+            # Auto attendance works with blank code when no session lock is active, then strict lock works when activated
+            st, _, att_auto = req(base_url, "/api/attendance/check-in", method="POST", token=s_token_3, body={"access_code": ""})
+            assert st == 200 and att_auto["attendance"]["verified_code"] == "AUTO"
+
             st, _, sess1 = req(
                 base_url,
                 "/api/admin/attendance/session",
@@ -775,6 +779,31 @@ def main():
 
             st, _, all_res = req(base_url, "/api/resources", token=s_token_3)
             assert st == 200 and any("শায়খ আহমাদুল্লাহ" in r["title_bn"] for r in all_res["resources"])
+
+            # Direct strict-admin user creation (Admin Panel Create User)
+            expect_http_error(
+                403,
+                base_url,
+                "/api/admin/users",
+                method="POST",
+                token=scholar_token,
+                body={"name": "Fake Admin", "contact": "fakeadm@gmail.com", "password": "pass12", "role": "admin"},
+            )
+            st, _, cu_res = req(
+                base_url,
+                "/api/admin/users",
+                method="POST",
+                token=a_token,
+                body={"name": "Second Admin", "roll": "ADM-02", "contact": "adm2@gmail.com", "password": "adm2pass", "role": "admin"},
+            )
+            assert st == 201 and cu_res["role"] == "admin"
+            st, _, adm2_login = req(base_url, "/api/auth/login", method="POST", body={"contact": "adm2@gmail.com", "password": "adm2pass"})
+            assert st == 200 and adm2_login["user"]["role"] == "admin"
+
+            # TTS validation + Zakat live Nisab endpoint
+            expect_http_error(400, base_url, "/api/tts?q=")
+            st, _, nisab = req(base_url, "/api/zakat/nisab")
+            assert st == 200 and nisab["silver_595g_bdt"] > 0 and nisab["gold_87g_bdt"] > 0
 
             st, _, _ = req(base_url, f"/api/admin/students/{sid}/reset-data", method="POST", token=a_token, body={})
             assert st == 200
