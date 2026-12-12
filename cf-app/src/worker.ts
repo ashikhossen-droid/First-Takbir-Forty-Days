@@ -1,4 +1,5 @@
 import { ensureSeeded } from "./seed.ts";
+import { SYLLABUS_ASSET_MAP, SYLLABUS_CHUNKED_ASSETS } from "./syllabus-seed.ts";
 import {
 	addMinutesBdIso,
 	asStr,
@@ -28,6 +29,7 @@ import {
 export interface Env {
 	DB: D1Database;
 	ASSETS?: Fetcher;
+	PDF_BUCKET?: R2Bucket;
 	RESEND_API_KEY?: string;
 	EMAIL_FROM?: string;
 }
@@ -781,6 +783,81 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(200, { items: rows.results ?? [] });
 			}
 
+			if (path === "/api/syllabus-pdf") {
+				const relPath = asStr(url.searchParams.get("path")).trim();
+				if (!relPath) {
+					return jsonResponse(400, { error: "PDF path required" });
+				}
+				const assetFile = SYLLABUS_ASSET_MAP[relPath];
+				if (env.PDF_BUCKET) {
+					const obj =
+						(await env.PDF_BUCKET.get(relPath)) ??
+						(assetFile ? await env.PDF_BUCKET.get(assetFile) : null);
+					if (obj) {
+						const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
+						return new Response(obj.body, {
+							status: 200,
+							headers: {
+								...CORS_HEADERS,
+								"Content-Type": "application/pdf",
+								"Content-Disposition": `inline; filename="${safeName}"`,
+								"Cache-Control": "public, max-age=86400",
+							},
+						});
+					}
+				}
+				const chunkMeta = SYLLABUS_CHUNKED_ASSETS[relPath];
+				if (env.ASSETS && chunkMeta && chunkMeta.parts.length > 0) {
+					const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
+					const stream = new ReadableStream<Uint8Array>({
+						async start(controller) {
+							try {
+								for (const partName of chunkMeta.parts) {
+									const partUrl = new URL(`/syllabus-pdfs/${partName}`, url.origin).toString();
+									const partRes = await env.ASSETS!.fetch(new Request(partUrl, { method: "GET" }));
+									if (!partRes.ok || !partRes.body) {
+										controller.error(new Error(`Missing PDF chunk ${partName}`));
+										return;
+									}
+									const reader = partRes.body.getReader();
+									while (true) {
+										const { done, value } = await reader.read();
+										if (done) break;
+										if (value) controller.enqueue(value);
+									}
+								}
+								controller.close();
+							} catch (err) {
+								controller.error(err);
+							}
+						},
+					});
+					return new Response(stream, {
+						status: 200,
+						headers: {
+							...CORS_HEADERS,
+							"Content-Type": "application/pdf",
+							"Content-Length": String(chunkMeta.size),
+							"Content-Disposition": `inline; filename="${safeName}"`,
+							"Cache-Control": "public, max-age=86400",
+						},
+					});
+				}
+				if (env.ASSETS && assetFile) {
+					const assetUrl = new URL(`/syllabus-pdfs/${assetFile}`, url.origin).toString();
+					const assetRes = await env.ASSETS.fetch(new Request(assetUrl, { method: "GET" }));
+					if (assetRes.ok) {
+						const safeName = sanitizeFilename(relPath.split("/").pop() || assetFile);
+						const headers = new Headers(assetRes.headers);
+						headers.set("Access-Control-Allow-Origin", "*");
+						headers.set("Content-Type", "application/pdf");
+						headers.set("Content-Disposition", `inline; filename="${safeName}"`);
+						return new Response(assetRes.body, { status: 200, headers });
+					}
+				}
+				return jsonResponse(404, { error: "PDF not found" });
+			}
+
 			if (path === "/api/duas") {
 				const rows = await db.prepare("SELECT * FROM duas ORDER BY id ASC").all();
 				return jsonResponse(200, { duas: rows.results ?? [] });
@@ -801,6 +878,81 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 							)
 							.all();
 				return jsonResponse(200, { items: rows.results ?? [] });
+			}
+
+			if (path === "/api/syllabus-pdf") {
+				const relPath = asStr(url.searchParams.get("path")).trim();
+				if (!relPath) {
+					return jsonResponse(400, { error: "PDF path required" });
+				}
+				const assetFile = SYLLABUS_ASSET_MAP[relPath];
+				if (env.PDF_BUCKET) {
+					const obj =
+						(await env.PDF_BUCKET.get(relPath)) ??
+						(assetFile ? await env.PDF_BUCKET.get(assetFile) : null);
+					if (obj) {
+						const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
+						return new Response(obj.body, {
+							status: 200,
+							headers: {
+								...CORS_HEADERS,
+								"Content-Type": "application/pdf",
+								"Content-Disposition": `inline; filename="${safeName}"`,
+								"Cache-Control": "public, max-age=86400",
+							},
+						});
+					}
+				}
+				const chunkMeta = SYLLABUS_CHUNKED_ASSETS[relPath];
+				if (env.ASSETS && chunkMeta && chunkMeta.parts.length > 0) {
+					const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
+					const stream = new ReadableStream<Uint8Array>({
+						async start(controller) {
+							try {
+								for (const partName of chunkMeta.parts) {
+									const partUrl = new URL(`/syllabus-pdfs/${partName}`, url.origin).toString();
+									const partRes = await env.ASSETS!.fetch(new Request(partUrl, { method: "GET" }));
+									if (!partRes.ok || !partRes.body) {
+										controller.error(new Error(`Missing PDF chunk ${partName}`));
+										return;
+									}
+									const reader = partRes.body.getReader();
+									while (true) {
+										const { done, value } = await reader.read();
+										if (done) break;
+										if (value) controller.enqueue(value);
+									}
+								}
+								controller.close();
+							} catch (err) {
+								controller.error(err);
+							}
+						},
+					});
+					return new Response(stream, {
+						status: 200,
+						headers: {
+							...CORS_HEADERS,
+							"Content-Type": "application/pdf",
+							"Content-Length": String(chunkMeta.size),
+							"Content-Disposition": `inline; filename="${safeName}"`,
+							"Cache-Control": "public, max-age=86400",
+						},
+					});
+				}
+				if (env.ASSETS && assetFile) {
+					const assetUrl = new URL(`/syllabus-pdfs/${assetFile}`, url.origin).toString();
+					const assetRes = await env.ASSETS.fetch(new Request(assetUrl, { method: "GET" }));
+					if (assetRes.ok) {
+						const safeName = sanitizeFilename(relPath.split("/").pop() || assetFile);
+						const headers = new Headers(assetRes.headers);
+						headers.set("Access-Control-Allow-Origin", "*");
+						headers.set("Content-Type", "application/pdf");
+						headers.set("Content-Disposition", `inline; filename="${safeName}"`);
+						return new Response(assetRes.body, { status: 200, headers });
+					}
+				}
+				return jsonResponse(404, { error: "PDF not found" });
 			}
 
 			if (path === "/api/hadith-of-the-day") {
@@ -3445,6 +3597,7 @@ async function handleBackupDownload(db: D1Database, url: URL): Promise<Response>
 		"class_sessions",
 		"class_attendance",
 		"attendance_policies",
+		"syllabus_items",
 	];
 	const tables: Record<string, unknown[]> = {};
 	for (const tbl of tableNames) {

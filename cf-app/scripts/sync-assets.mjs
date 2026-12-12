@@ -2,26 +2,19 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const appRoot = path.resolve(__dirname, "..");
-const repoRoot = path.resolve(appRoot, "..");
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+const repoDir = path.resolve(rootDir, "..");
 
-const frontendDir = path.join(repoRoot, "frontend");
-const adminDir = path.join(repoRoot, "admin-panel");
-const publicDir = path.join(appRoot, "public");
+const frontendDir = path.join(repoDir, "frontend");
+const adminDir = path.join(repoDir, "admin-panel");
+const publicDir = path.join(rootDir, "public");
 const publicAdminDir = path.join(publicDir, "admin");
-
-function ensureExists(dirPath, label) {
-	if (!fs.existsSync(dirPath)) {
-		throw new Error(`Missing ${label} directory at ${dirPath}`);
-	}
-}
+const syllabusDestDir = path.join(publicDir, "syllabus-pdfs");
 
 function copyDirRecursive(srcDir, destDir) {
 	fs.mkdirSync(destDir, { recursive: true });
 	for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-		if (entry.name.startsWith(".")) continue;
 		const srcPath = path.join(srcDir, entry.name);
 		const destPath = path.join(destDir, entry.name);
 		if (entry.isDirectory()) {
@@ -32,11 +25,16 @@ function copyDirRecursive(srcDir, destDir) {
 	}
 }
 
-ensureExists(frontendDir, "frontend");
-ensureExists(adminDir, "admin-panel");
-
-fs.rmSync(publicDir, { recursive: true, force: true });
+// Keep staged syllabus-pdfs intact across normal syncs so predeploy/pretest stay fast
+if (fs.existsSync(publicDir)) {
+	for (const entry of fs.readdirSync(publicDir, { withFileTypes: true })) {
+		if (entry.name === "syllabus-pdfs") continue;
+		fs.rmSync(path.join(publicDir, entry.name), { recursive: true, force: true });
+	}
+}
 copyDirRecursive(frontendDir, publicDir);
 copyDirRecursive(adminDir, publicAdminDir);
 
-console.log(`Synced static assets into ${publicDir} (and ${publicAdminDir})`);
+console.log(
+	`Synced frontend -> ${path.relative(repoDir, publicDir)} and admin-panel -> ${path.relative(repoDir, publicAdminDir)}${fs.existsSync(syllabusDestDir) ? " (preserved syllabus-pdfs/)" : ""}`,
+);

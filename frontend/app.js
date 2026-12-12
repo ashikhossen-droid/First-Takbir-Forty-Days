@@ -2799,7 +2799,8 @@
     const q = ($("div-general-search")?.value || "").trim().toLowerCase();
 
     if (customEl) {
-      const customGen = syllabusCustomItems.filter((it) => it.division === "general" && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      const builtInPaths = new Set((Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : []).flatMap((f) => (f.pdfs || []).map((p) => p.rel_path)));
+      const customGen = syllabusCustomItems.filter((it) => it.division === "general" && !builtInPaths.has(it.pdf_path) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
       customEl.innerHTML = customGen.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-primary);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2853,7 +2854,8 @@
     const q = ($("div-alim-search")?.value || "").trim().toLowerCase();
 
     if (customEl) {
-      const customAlim = syllabusCustomItems.filter((it) => it.division === "alim" && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      const builtInAlimKeys = new Set((Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : []).flatMap((pt) => (pt.chapters || []).map((ch) => `${pt.partTitleBn}::${ch.titleBn}`)));
+      const customAlim = syllabusCustomItems.filter((it) => it.division === "alim" && !builtInAlimKeys.has(`${it.folder_name}::${it.title_bn}`) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
       customEl.innerHTML = customAlim.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-gold);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">

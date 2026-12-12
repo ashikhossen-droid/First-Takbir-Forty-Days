@@ -1212,6 +1212,15 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect((nisabRes.data as { silver_595g_bdt: number }).silver_595g_bdt).toBeGreaterThan(0);
 		expect((nisabRes.data as { gold_87g_bdt: number }).gold_87g_bdt).toBeGreaterThan(0);
 
+		const sylAllRes = await apiJson("/api/syllabus");
+		expect(sylAllRes.status).toBe(200);
+		expect((sylAllRes.data as { items: unknown[] }).items.length).toBeGreaterThanOrEqual(182);
+		const sylGenRes = await apiJson("/api/syllabus?division=general");
+		expect(sylGenRes.status).toBe(200);
+		expect((sylGenRes.data as { items: unknown[] }).items.length).toBeGreaterThanOrEqual(155);
+		expect((await apiJson("/api/syllabus-pdf")).status).toBe(400);
+		expect((await apiJson("/api/syllabus-pdf?path=nonexistent.pdf")).status).toBe(404);
+
 		const attBeforeReset = await apiJson("/api/attendance/today", { token: sToken3 });
 		expect(attBeforeReset.status).toBe(200);
 		expect((attBeforeReset.data as { attendance: unknown }).attendance).not.toBeNull();

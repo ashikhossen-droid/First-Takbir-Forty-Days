@@ -1,3 +1,4 @@
+import { SYLLABUS_SEED_ROWS } from "./syllabus-seed.ts";
 import { nowBdIso, todayBdStr } from "./utils.ts";
 
 const SCHEMA_STATEMENTS = [
@@ -996,9 +997,43 @@ export async function ensureSeeded(db: D1Database): Promise<void> {
 		});
 	}
 	await seededPromise;
+	await ensureSyllabusSeeded(db);
+}
+
+let syllabusSeedDone = false;
+let syllabusSeedPromise: Promise<void> | null = null;
+
+async function ensureSyllabusSeeded(db: D1Database): Promise<void> {
+	if (syllabusSeedDone) return;
+	if (!syllabusSeedPromise) {
+		syllabusSeedPromise = (async () => {
+			const row = await db
+				.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items")
+				.first<{ cnt: number }>();
+			if ((row?.cnt ?? 0) === 0 && SYLLABUS_SEED_ROWS.length > 0) {
+				const now = nowBdIso();
+				const stmt = db.prepare(
+					"INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+				);
+				for (let i = 0; i < SYLLABUS_SEED_ROWS.length; i += 50) {
+					const chunk = SYLLABUS_SEED_ROWS.slice(i, i + 50);
+					await db.batch(
+						chunk.map((r) => stmt.bind(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], now)),
+					);
+				}
+			}
+			syllabusSeedDone = true;
+		})().catch((err) => {
+			syllabusSeedPromise = null;
+			throw err;
+		});
+	}
+	await syllabusSeedPromise;
 }
 
 export function resetSeedCache(): void {
 	seededDone = false;
 	seededPromise = null;
+	syllabusSeedDone = false;
+	syllabusSeedPromise = null;
 }

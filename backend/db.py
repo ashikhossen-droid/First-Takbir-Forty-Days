@@ -790,6 +790,23 @@ def init_db() -> None:
             ),
         )
 
+    if cur.execute("SELECT COUNT(*) FROM syllabus_items").fetchone()[0] == 0:
+        seed_json_path = os.path.join(BASE_DIR, "syllabus_seed.json")
+        if os.path.isfile(seed_json_path):
+            with open(seed_json_path, "r", encoding="utf-8") as sf:
+                syl_rows = json.load(sf)
+            now_s = now_bd_iso()
+            cur.executemany(
+                """
+                INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                """,
+                [
+                    (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], now_s)
+                    for r in syl_rows
+                ],
+            )
+
     conn.commit()
     conn.close()
 
