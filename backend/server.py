@@ -5,6 +5,7 @@ import json
 import math
 import mimetypes
 import os
+from pathlib import Path
 import re
 import secrets
 import smtplib
@@ -773,7 +774,32 @@ class AppHandler(BaseHTTPRequestHandler):
 
             if path == "/api/syllabus":
                 division = (qs.get("division", [""])[0] or "").strip().lower()
-                if division:
+                want_all = (qs.get("include_locked", [""])[0] or "").strip() == "1"
+                include_locked = False
+                if want_all:
+                    u = self.get_auth_user(conn)
+                    include_locked = bool(u and u["role"] in ("admin", "scholar"))
+                where_parts = []
+                params = []
+                if not include_locked:
+                    where_parts.append("COALESCE(is_locked, 1) = 0")
+                if division in ("general", "alim"):
+                    where_parts.append("division = ?")
+                    params.append(division)
+                where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+                rows = conn.execute(
+                    f"SELECT * FROM syllabus_items {where_sql} ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC",
+                    tuple(params),
+                ).fetchall()
+                self.send_json(200, {"items": [dict(r) for r in rows]})
+                return
+
+            if path == "/api/admin/syllabus":
+                admin = self.require_admin(conn)
+                if not admin:
+                    return
+                division = (qs.get("division", [""])[0] or "").strip().lower()
+                if division in ("general", "alim"):
                     rows = conn.execute(
                         "SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
                         (division,),
@@ -787,6 +813,15 @@ class AppHandler(BaseHTTPRequestHandler):
 
             if path == "/api/syllabus-pdf":
                 rel_p = (qs.get("path", [""])[0] or "").strip()
+                syl_row = conn.execute(
+                    "SELECT is_locked FROM syllabus_items WHERE pdf_path = ? ORDER BY is_locked ASC LIMIT 1",
+                    (rel_p,),
+                ).fetchone()
+                if not syl_row or syl_row["is_locked"] != 0:
+                    u = self.get_auth_user(conn)
+                    if not u or u["role"] not in ("admin", "scholar"):
+                        self.send_json(403, {"error": "Locked by admin", "error_bn": "এই পাঠটি বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।"})
+                        return
                 base_dir = Path("/home/don01/Genarel Pdf 4212").resolve()
                 if not rel_p or not base_dir.is_dir():
                     self.send_json(404, {"error": "PDF not found"})
@@ -796,10 +831,16 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json(404, {"error": "PDF not found"})
                     return
                 data_bytes = target.read_bytes()
+                safe_ascii = re.sub(r"[^A-Za-z0-9._-]+", "_", target.name).strip("_") or "document.pdf"
+                if not safe_ascii.lower().endswith(".pdf"):
+                    safe_ascii += ".pdf"
                 self.send_response(200)
                 self.send_header("Content-Type", "application/pdf")
                 self.send_header("Content-Length", str(len(data_bytes)))
-                self.send_header("Content-Disposition", f'inline; filename="{target.name}"')
+                self.send_header(
+                    "Content-Disposition",
+                    f'inline; filename="{safe_ascii}"; filename*=UTF-8\'\'{quote(target.name)}',
+                )
                 self.end_headers()
                 self.wfile.write(data_bytes)
                 return
@@ -2042,7 +2083,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 session_date = as_str(data.get("session_date")) or today_bd_str()
                 mode = as_str(data.get("mode")).lower()
                 if batch_id is None:
-                    conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL", (session_date,))
+                    conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ?", (session_date,))
                 else:
                     conn.execute("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id = ?", (session_date, batch_id))
                 policy_batch_id = batch_id if batch_id is not None else 0
@@ -2590,6 +2631,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 summary_bn = (data.get("summary_bn") or "").strip()
                 pdf_path = (data.get("pdf_path") or "").strip()
                 page_range = (data.get("page_range") or "").strip()
+                is_locked = 0 if data.get("is_locked") in (0, False) else 1
                 if not folder_name or not title_bn:
                     self.send_json(400, {"error": "Folder name and title required"})
                     return
@@ -2602,13 +2644,77 @@ class AppHandler(BaseHTTPRequestHandler):
                     return
                 cur = conn.execute(
                     """
-                    INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, admin["id"], now_bd_iso()),
+                    (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, admin["id"], now_bd_iso()),
                 )
                 conn.commit()
-                self.send_json(201, {"ok": True, "id": cur.lastrowid})
+                self.send_json(201, {"ok": True, "id": cur.lastrowid, "is_locked": is_locked})
+                return
+
+            if path == "/api/admin/syllabus/lock":
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                is_locked = 0 if data.get("is_locked") in (0, False) else 1
+                division = (data.get("division") or "").strip().lower()
+                folder_name = (data.get("folder_name") or "").strip()
+                if data.get("id") is not None:
+                    sid = parse_int(data.get("id"), field_name="syllabus_id")
+                    cur = conn.execute("UPDATE syllabus_items SET is_locked = ? WHERE id = ?", (is_locked, sid))
+                    if cur.rowcount == 0:
+                        self.send_json(404, {"error": "Syllabus item not found"})
+                        return
+                    conn.commit()
+                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
+                    return
+                if folder_name:
+                    if division in ("general", "alim"):
+                        cur = conn.execute(
+                            "UPDATE syllabus_items SET is_locked = ? WHERE division = ? AND folder_name = ?",
+                            (is_locked, division, folder_name),
+                        )
+                    else:
+                        cur = conn.execute(
+                            "UPDATE syllabus_items SET is_locked = ? WHERE folder_name = ?",
+                            (is_locked, folder_name),
+                        )
+                    conn.commit()
+                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
+                    return
+                if data.get("all"):
+                    if division in ("general", "alim"):
+                        cur = conn.execute(
+                            "UPDATE syllabus_items SET is_locked = ? WHERE division = ?",
+                            (is_locked, division),
+                        )
+                    else:
+                        cur = conn.execute("UPDATE syllabus_items SET is_locked = ?", (is_locked,))
+                    conn.commit()
+                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
+                    return
+                self.send_json(400, {"error": "Provide id, folder_name, or all=true"})
+                return
+
+            if path == "/api/admin/syllabus/delete-folder":
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                division = (data.get("division") or "").strip().lower()
+                folder_name = (data.get("folder_name") or "").strip()
+                if not folder_name:
+                    self.send_json(400, {"error": "folder_name required"})
+                    return
+                if division in ("general", "alim"):
+                    cur = conn.execute(
+                        "DELETE FROM syllabus_items WHERE division = ? AND folder_name = ?",
+                        (division, folder_name),
+                    )
+                else:
+                    cur = conn.execute("DELETE FROM syllabus_items WHERE folder_name = ?", (folder_name,))
+                conn.commit()
+                self.send_json(200, {"ok": True, "deleted": cur.rowcount})
                 return
 
             if path == "/api/admin/quizzes":

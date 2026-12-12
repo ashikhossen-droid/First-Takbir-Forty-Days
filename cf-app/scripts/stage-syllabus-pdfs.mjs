@@ -19,26 +19,26 @@ if (!match) {
 }
 const assetMap = JSON.parse(match[1]);
 
+const chunkMatch = seedText.match(/SYLLABUS_CHUNKED_ASSETS:\s*Record<string,\s*\{\s*size:\s*number;\s*parts:\s*string\[\]\s*\}>\s*=\s*(\{[\s\S]*?\});/);
+const chunkedSpec = chunkMatch ? JSON.parse(chunkMatch[1]) : {};
+
 fs.mkdirSync(cacheDir, { recursive: true });
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
 
 let directCount = 0;
 let compressedCount = 0;
-const chunkedManifest = {};
+let chunkedCount = 0;
 
-function splitIntoChunks(srcPath, assetName, relPath) {
+function splitIntoChunks(srcPath, assetName, expectedParts) {
 	const buf = fs.readFileSync(srcPath);
 	const base = assetName.replace(/\.pdf$/i, "");
-	const parts = [];
 	for (let offset = 0, partIdx = 0; offset < buf.length; offset += chunkBytes, partIdx++) {
 		const slice = buf.subarray(offset, Math.min(offset + chunkBytes, buf.length));
-		const partName = `${base}.part${partIdx}.bin`;
+		const partName = expectedParts?.[partIdx] || `${base}.part${partIdx}.bin`;
 		fs.writeFileSync(path.join(outDir, partName), slice);
-		parts.push(partName);
 	}
-	chunkedManifest[relPath] = { size: buf.length, parts };
-	console.log(`Split ${(buf.length / (1024 * 1024)).toFixed(2)} MB -> ${parts.join(", ")}`);
+	chunkedCount++;
 }
 
 for (const [relPath, assetName] of Object.entries(assetMap)) {
@@ -48,12 +48,11 @@ for (const [relPath, assetName] of Object.entries(assetMap)) {
 		throw new Error(`Missing source PDF: ${src}`);
 	}
 	const size = fs.statSync(src).size;
-	if (size <= maxBytes) {
+	if (chunkedSpec[relPath]) {
+		splitIntoChunks(src, assetName, chunkedSpec[relPath].parts);
+	} else if (size <= maxBytes) {
 		fs.copyFileSync(src, dest);
 		directCount++;
-	} else if (assetName === "p145.pdf") {
-		// 600dpi JBIG2 book expands under Ghostscript re-encoding; split losslessly into <20 MiB chunks
-		splitIntoChunks(src, assetName, relPath);
 	} else {
 		const cached = path.join(cacheDir, assetName);
 		if (!fs.existsSync(cached)) {
@@ -77,16 +76,11 @@ for (const [relPath, assetName] of Object.entries(assetMap)) {
 			fs.copyFileSync(cached, dest);
 			compressedCount++;
 		} else {
-			splitIntoChunks(src, assetName, relPath);
+			splitIntoChunks(src, assetName, null);
 		}
 	}
 }
 
-fs.writeFileSync(
-	path.join(cacheDir, "chunked-manifest.json"),
-	JSON.stringify(chunkedManifest, null, 2),
-	"utf8",
-);
 console.log(
-	`Staged ${directCount + compressedCount} single PDFs (${directCount} direct, ${compressedCount} compressed) + ${Object.keys(chunkedManifest).length} chunked PDF(s)`,
+	`Staged ${directCount + compressedCount} single PDFs (${directCount} direct, ${compressedCount} compressed) + ${chunkedCount} chunked PDF(s)`,
 );

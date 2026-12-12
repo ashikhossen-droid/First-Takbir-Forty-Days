@@ -565,9 +565,112 @@
     <section id="apanel-divisions" class="stack-lg hidden">
       <section class="card stack-md">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-adm-div-title">জেনারেল বিভাগ ও আলেম বিভাগ ব্যবস্থাপনা</h2>
-          <span class="pill" id="adm-div-summary-pill">জেনারেল: ১৯ ফোল্ডার (১৫৫ PDF) • আলেম: ৪ পর্ব (২৭ অধ্যায়)</span>
+          <div>
+            <h2 style="margin:0; font-size:1.1rem;" id="lbl-adm-div-title">জেনারেল ও আলেম বিভাগ — লক, আনলক, মুছুন ও পড়ুন</h2>
+            <p class="brand-subtitle" style="margin:4px 0 0;">এখান থেকে আনলক না করা পর্যন্ত স্টুডেন্ট প্যানেলে কোনো ফোল্ডার বা স্লাইড দেখাবে না। এখান থেকেই সব ফোল্ডার ও স্লাইড পড়ে যাচাই করতে পারবেন।</p>
+          </div>
+          <span class="pill" id="adm-div-summary-pill">লোড হচ্ছে...</span>
         </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-primary btn-sm" id="adm-div-subtab-general">জেনারেল বিভাগ (ফোল্ডার ও PDF)</button>
+            <button type="button" class="btn btn-sm" id="adm-div-subtab-alim">আলেম বিভাগ (পর্ব ও স্লাইড)</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" id="adm-syl-unlock-all">🔓 সব আনলক করুন</button>
+            <button type="button" class="btn btn-sm" id="adm-syl-lock-all">🔒 সব লক করুন</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input type="search" class="input" id="adm-syl-search" placeholder="ফোল্ডার, অধ্যায় বা পিডিএফ খুঁজুন..." style="flex:1; min-width:220px;" />
+          <button type="button" class="btn btn-sm" id="adm-syl-expand-all">সব ফোল্ডার খুলুন</button>
+          <button type="button" class="btn btn-sm" id="adm-syl-collapse-all">সব বন্ধ করুন</button>
+        </div>
+
+        <!-- Admin General Division Reading + Controls -->
+        <div id="adm-div-general-panel" class="stack-md">
+          <div id="adm-gen-slide-reader" class="card card-sm stack-md hidden" style="border:2px solid var(--accent-gold);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="pill gold" id="adm-gen-reader-folder-badge">ফোল্ডার স্লাইড</span>
+                <strong id="adm-gen-reader-slide-title" style="margin-left:8px;"></strong>
+              </div>
+              <button type="button" class="btn btn-sm" id="adm-gen-reader-close">✕ স্লাইড বন্ধ করুন</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <small class="brand-subtitle" id="adm-gen-reader-slide-sub"></small>
+              <span class="pill" id="adm-gen-reader-slide-counter">স্লাইড ১ / ১</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="adm-gen-reader-slide-pills"></div>
+            <div class="grid-2">
+              <div class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+                <ul id="adm-gen-reader-left" class="stack-sm" style="margin:0 0 0 18px; padding:0;"></ul>
+              </div>
+              <div class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+                <ul id="adm-gen-reader-right" class="stack-sm" style="margin:0 0 0 18px; padding:0;"></ul>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <button type="button" class="btn btn-sm" id="adm-gen-reader-prev">◀ পূর্ববর্তী স্লাইড</button>
+              <button type="button" class="btn btn-primary btn-sm" id="adm-gen-reader-next">পরবর্তী স্লাইড ▶</button>
+            </div>
+          </div>
+
+          <div id="adm-gen-pdf-viewer" class="card card-sm stack-sm hidden" style="border:2px solid var(--accent-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong id="adm-gen-pdf-viewer-title">PDF</strong>
+              <div style="display:flex; gap:6px;">
+                <a class="btn btn-sm" id="adm-gen-pdf-newtab" href="#" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন</a>
+                <button type="button" class="btn btn-sm" id="adm-gen-pdf-viewer-close">✕ বন্ধ করুন</button>
+              </div>
+            </div>
+            <iframe id="adm-gen-pdf-frame" title="Admin PDF Viewer" style="width:100%; height:560px; border:1px solid var(--border-hairline); border-radius:8px; background:#fff;"></iframe>
+          </div>
+
+          <div id="adm-syl-general-list" class="stack-sm"></div>
+        </div>
+
+        <!-- Admin Alim Division Reading + Controls -->
+        <div id="adm-div-alim-panel" class="stack-md hidden">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="adm-alim-part-filters">
+            <button type="button" class="btn btn-primary btn-sm" data-adm-alim-part="all">সব পর্ব</button>
+            <button type="button" class="btn btn-sm" data-adm-alim-part="1">পর্ব ১: দাওয়াহ</button>
+            <button type="button" class="btn btn-sm" data-adm-alim-part="2">পর্ব ২: ধর্মসমূহ</button>
+            <button type="button" class="btn btn-sm" data-adm-alim-part="3">পর্ব ৩: মতবাদ</button>
+            <button type="button" class="btn btn-sm" data-adm-alim-part="4">পর্ব ৪: ফিরাকে বাতিলা</button>
+          </div>
+
+          <div id="adm-alim-slide-reader" class="card card-sm stack-md hidden" style="border:2px solid var(--accent-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="pill" id="adm-alim-reader-part-badge">পর্ব ১</span>
+                <strong id="adm-alim-reader-chapter-title" style="margin-left:8px;"></strong>
+              </div>
+              <button type="button" class="btn btn-sm" id="adm-alim-reader-close">✕ স্লাইড বন্ধ করুন</button>
+            </div>
+            <div class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong id="adm-alim-reader-slide-title" style="font-size:1.05rem;"></strong>
+                <span class="pill" id="adm-alim-reader-slide-counter">স্লাইড ১ / ১</span>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;" id="adm-alim-reader-slide-pills"></div>
+              <ul id="adm-alim-reader-points" class="stack-sm" style="margin:6px 0 0 18px; padding:0;"></ul>
+              <p class="brand-subtitle" id="adm-alim-reader-ref" style="margin:4px 0 0;"></p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <button type="button" class="btn btn-sm" id="adm-alim-reader-prev">◀ পূর্ববর্তী স্লাইড</button>
+              <button type="button" class="btn btn-primary btn-sm" id="adm-alim-reader-next">পরবর্তী স্লাইড ▶</button>
+            </div>
+          </div>
+
+          <div id="adm-syl-alim-list" class="stack-md"></div>
+        </div>
+      </section>
+
+      <section class="card stack-md">
+        <h3 style="margin:0; font-size:1rem;">নতুন সিলেবাস / স্লাইড / ফোল্ডার আইটেম যোগ করুন (D1)</h3>
         <form id="adm-syllabus-form" class="stack-md">
           <div class="grid-3">
             <div class="field">
@@ -600,18 +703,17 @@
             <label for="adm-syl-summary">স্লাইডের সারসংক্ষেপ / নোট (ঐচ্ছিক)</label>
             <textarea class="textarea" id="adm-syl-summary" rows="2" placeholder="গুরুত্বপূর্ণ পয়েন্ট ও দলিল..."></textarea>
           </div>
+          <label style="display:flex; align-items:center; gap:8px; font-weight:500;">
+            <input type="checkbox" id="adm-syl-unlock-now" />
+            সংরক্ষণের সাথে সাথেই স্টুডেন্ট প্যানেলের জন্য আনলক করুন
+          </label>
           <button type="submit" class="btn btn-primary" id="btn-adm-syl-save">সিলেবাস আইটেম সংরক্ষণ করুন (D1)</button>
         </form>
       </section>
 
       <section class="card stack-md">
-        <h3 style="margin:0; font-size:1rem;">ডাটাবেজ (D1) যুক্ত সিলেবাস আইটেমসমূহ</h3>
+        <h3 style="margin:0; font-size:1rem;">অ্যাডমিন কর্তৃক যুক্ত অতিরিক্ত কাস্টম আইটেমসমূহ</h3>
         <div id="adm-syl-custom-list" class="stack-sm"></div>
-      </section>
-
-      <section class="card stack-md">
-        <h3 style="margin:0; font-size:1rem;">জেনারেল বিভাগ (১৯ ফোল্ডার, ১৫৫ ইউনিক PDF) ও আলেম বিভাগ (৪ পর্ব, ২৭ অধ্যায়)</h3>
-        <div id="adm-syl-catalog-preview" class="stack-sm"></div>
       </section>
     </section>
 

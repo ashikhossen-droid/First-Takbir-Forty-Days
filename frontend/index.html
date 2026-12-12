@@ -451,8 +451,8 @@
             <p class="brand-subtitle" style="margin:4px 0 0;" id="lbl-divisions-sub">ডুপ্লিকেটমুক্ত সিরিয়াল ও পার্ট-ভিত্তিক সিলেবাস ও স্লাইড</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;" role="tablist" aria-label="Division Switcher">
-            <button type="button" class="btn btn-primary btn-sm" id="div-subtab-general">জেনারেল বিভাগ (১৯ ফোল্ডার • ১৫৫ PDF)</button>
-            <button type="button" class="btn btn-sm" id="div-subtab-alim">আলেম বিভাগ (৪ পর্ব • ২৭ অধ্যায় স্লাইড)</button>
+            <button type="button" class="btn btn-primary btn-sm" id="div-subtab-general">জেনারেল বিভাগ</button>
+            <button type="button" class="btn btn-sm" id="div-subtab-alim">আলেম বিভাগ</button>
           </div>
         </div>
 
@@ -462,6 +462,32 @@
             <input type="search" class="input" id="div-general-search" placeholder="জেনারেল বিভাগের ফোল্ডার বা পিডিএফ খুঁজুন..." style="flex:1; min-width:220px;" />
             <button type="button" class="btn btn-sm" id="div-general-expand-all">সব খুলুন</button>
             <button type="button" class="btn btn-sm" id="div-general-collapse-all">সব বন্ধ করুন</button>
+          </div>
+          <div id="div-general-slide-reader" class="card card-sm stack-md hidden" style="border:2px solid var(--accent-gold);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="pill gold" id="gen-reader-folder-badge">ফোল্ডার স্লাইড</span>
+                <strong id="gen-reader-slide-title" style="margin-left:8px;"></strong>
+              </div>
+              <button type="button" class="btn btn-sm" id="gen-reader-close">✕ স্লাইড বন্ধ করুন</button>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <small class="brand-subtitle" id="gen-reader-slide-sub"></small>
+              <span class="pill" id="gen-reader-slide-counter">স্লাইড ১ / ১</span>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="gen-reader-slide-pills"></div>
+            <div class="grid-2">
+              <div class="card card-sm stack-sm" style="background:var(--surface-muted);">
+                <ul id="gen-reader-left" class="stack-sm" style="margin:0 0 0 18px; padding:0;"></ul>
+              </div>
+              <div class="card card-sm stack-sm" style="background:var(--surface-muted);">
+                <ul id="gen-reader-right" class="stack-sm" style="margin:0 0 0 18px; padding:0;"></ul>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <button type="button" class="btn btn-sm" id="gen-reader-prev">◀ পূর্ববর্তী স্লাইড</button>
+              <button type="button" class="btn btn-primary btn-sm" id="gen-reader-next">পরবর্তী স্লাইড ▶</button>
+            </div>
           </div>
           <div id="div-general-pdf-viewer" class="card card-sm stack-sm hidden" style="border:2px solid var(--accent-primary);">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">

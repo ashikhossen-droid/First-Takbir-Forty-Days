@@ -255,6 +255,7 @@ const SCHEMA_STATEMENTS = [
 		summary_bn TEXT NOT NULL DEFAULT '',
 		pdf_path TEXT NOT NULL DEFAULT '',
 		page_range TEXT NOT NULL DEFAULT '',
+		is_locked INTEGER NOT NULL DEFAULT 1,
 		created_by INTEGER DEFAULT NULL,
 		created_at TEXT NOT NULL DEFAULT ''
 	)`,
@@ -649,7 +650,7 @@ async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
 	try {
-		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, sylTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol] = await Promise.all([
+		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, sylTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol, sylLockCol] = await Promise.all([
 			db.prepare("SELECT COUNT(*) AS cnt FROM batches").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM checklist_items").first<{ cnt: number }>(),
@@ -683,6 +684,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			db.prepare("SELECT COUNT(device_id) AS cnt FROM class_attendance").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(bound_device_id) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(expires_at) AS cnt FROM class_sessions").first<{ cnt: number }>(),
+			db.prepare("SELECT COUNT(is_locked) AS cnt FROM syllabus_items").first<{ cnt: number }>(),
 		]);
 		if (
 			(bCnt?.cnt ?? 0) > 0 &&
@@ -701,7 +703,8 @@ async function runSeed(db: D1Database): Promise<void> {
 			reqAppCol !== null &&
 			devCol !== null &&
 			boundDevCol !== null &&
-			sessExpCol !== null
+			sessExpCol !== null &&
+			sylLockCol !== null
 		) {
 			await migrateLegacySeedHashes(db);
 			await ensureCleanDuaSeedRows(db);
@@ -726,6 +729,7 @@ async function runSeed(db: D1Database): Promise<void> {
 		"ALTER TABLE class_attendance ADD COLUMN check_out_lat REAL DEFAULT NULL",
 		"ALTER TABLE class_attendance ADD COLUMN check_out_lng REAL DEFAULT NULL",
 		"ALTER TABLE class_attendance ADD COLUMN check_out_distance_m REAL DEFAULT NULL",
+		"ALTER TABLE syllabus_items ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1",
 	]) {
 		try {
 			await db.prepare(alterSql).run();
@@ -1007,13 +1011,24 @@ async function ensureSyllabusSeeded(db: D1Database): Promise<void> {
 	if (syllabusSeedDone) return;
 	if (!syllabusSeedPromise) {
 		syllabusSeedPromise = (async () => {
-			const row = await db
-				.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items")
-				.first<{ cnt: number }>();
-			if ((row?.cnt ?? 0) === 0 && SYLLABUS_SEED_ROWS.length > 0) {
+			try {
+				await db.prepare("ALTER TABLE syllabus_items ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1").run();
+			} catch {
+				// Column already exists
+			}
+			const [row, v2Row] = await Promise.all([
+				db.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items").first<{ cnt: number }>(),
+				db
+					.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items WHERE folder_name LIKE '15ক.%'")
+					.first<{ cnt: number }>(),
+			]);
+			if (((row?.cnt ?? 0) === 0 || (v2Row?.cnt ?? 0) === 0) && SYLLABUS_SEED_ROWS.length > 0) {
+				if ((row?.cnt ?? 0) > 0) {
+					await db.prepare("DELETE FROM syllabus_items WHERE created_by IS NULL").run();
+				}
 				const now = nowBdIso();
 				const stmt = db.prepare(
-					"INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)",
+					"INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?)",
 				);
 				for (let i = 0; i < SYLLABUS_SEED_ROWS.length; i += 50) {
 					const chunk = SYLLABUS_SEED_ROWS.slice(i, i + 50);

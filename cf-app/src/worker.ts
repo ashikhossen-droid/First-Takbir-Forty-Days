@@ -788,6 +788,22 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if (!relPath) {
 					return jsonResponse(400, { error: "PDF path required" });
 				}
+				const sylRow = await db
+					.prepare(
+						"SELECT is_locked FROM syllabus_items WHERE pdf_path = ? ORDER BY is_locked ASC LIMIT 1",
+					)
+					.bind(relPath)
+					.first<{ is_locked: number }>();
+				if (!sylRow || sylRow.is_locked !== 0) {
+					const authUser = await getAuthUser(request, url, db);
+					const isStaff = authUser && (authUser.role === "admin" || authUser.role === "scholar");
+					if (!isStaff) {
+						return jsonResponse(403, {
+							error: "Locked by admin",
+							error_bn: "এই পাঠটি বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।",
+						});
+					}
+				}
 				const assetFile = SYLLABUS_ASSET_MAP[relPath];
 				if (env.PDF_BUCKET) {
 					const obj =
@@ -865,94 +881,49 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 
 			if (path === "/api/syllabus") {
 				const division = asStr(url.searchParams.get("division")).toLowerCase();
-				const rows = division
-					? await db
-							.prepare(
-								"SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
-							)
-							.bind(division)
-							.all()
-					: await db
-							.prepare(
-								"SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC",
-							)
-							.all();
+				const wantAll = url.searchParams.get("include_locked") === "1";
+				let includeLocked = false;
+				if (wantAll) {
+					const authUser = await getAuthUser(request, url, db);
+					includeLocked = Boolean(
+						authUser && (authUser.role === "admin" || authUser.role === "scholar"),
+					);
+				}
+				const whereParts: string[] = [];
+				const binds: unknown[] = [];
+				if (!includeLocked) {
+					whereParts.push("COALESCE(is_locked, 1) = 0");
+				}
+				if (division === "general" || division === "alim") {
+					whereParts.push("division = ?");
+					binds.push(division);
+				}
+				const whereSql = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+				const stmt = db.prepare(
+					`SELECT * FROM syllabus_items ${whereSql} ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC`,
+				);
+				const rows = binds.length ? await stmt.bind(...binds).all() : await stmt.all();
 				return jsonResponse(200, { items: rows.results ?? [] });
 			}
 
-			if (path === "/api/syllabus-pdf") {
-				const relPath = asStr(url.searchParams.get("path")).trim();
-				if (!relPath) {
-					return jsonResponse(400, { error: "PDF path required" });
-				}
-				const assetFile = SYLLABUS_ASSET_MAP[relPath];
-				if (env.PDF_BUCKET) {
-					const obj =
-						(await env.PDF_BUCKET.get(relPath)) ??
-						(assetFile ? await env.PDF_BUCKET.get(assetFile) : null);
-					if (obj) {
-						const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
-						return new Response(obj.body, {
-							status: 200,
-							headers: {
-								...CORS_HEADERS,
-								"Content-Type": "application/pdf",
-								"Content-Disposition": `inline; filename="${safeName}"`,
-								"Cache-Control": "public, max-age=86400",
-							},
-						});
-					}
-				}
-				const chunkMeta = SYLLABUS_CHUNKED_ASSETS[relPath];
-				if (env.ASSETS && chunkMeta && chunkMeta.parts.length > 0) {
-					const safeName = sanitizeFilename(relPath.split("/").pop() || "document.pdf");
-					const stream = new ReadableStream<Uint8Array>({
-						async start(controller) {
-							try {
-								for (const partName of chunkMeta.parts) {
-									const partUrl = new URL(`/syllabus-pdfs/${partName}`, url.origin).toString();
-									const partRes = await env.ASSETS!.fetch(new Request(partUrl, { method: "GET" }));
-									if (!partRes.ok || !partRes.body) {
-										controller.error(new Error(`Missing PDF chunk ${partName}`));
-										return;
-									}
-									const reader = partRes.body.getReader();
-									while (true) {
-										const { done, value } = await reader.read();
-										if (done) break;
-										if (value) controller.enqueue(value);
-									}
-								}
-								controller.close();
-							} catch (err) {
-								controller.error(err);
-							}
-						},
-					});
-					return new Response(stream, {
-						status: 200,
-						headers: {
-							...CORS_HEADERS,
-							"Content-Type": "application/pdf",
-							"Content-Length": String(chunkMeta.size),
-							"Content-Disposition": `inline; filename="${safeName}"`,
-							"Cache-Control": "public, max-age=86400",
-						},
-					});
-				}
-				if (env.ASSETS && assetFile) {
-					const assetUrl = new URL(`/syllabus-pdfs/${assetFile}`, url.origin).toString();
-					const assetRes = await env.ASSETS.fetch(new Request(assetUrl, { method: "GET" }));
-					if (assetRes.ok) {
-						const safeName = sanitizeFilename(relPath.split("/").pop() || assetFile);
-						const headers = new Headers(assetRes.headers);
-						headers.set("Access-Control-Allow-Origin", "*");
-						headers.set("Content-Type", "application/pdf");
-						headers.set("Content-Disposition", `inline; filename="${safeName}"`);
-						return new Response(assetRes.body, { status: 200, headers });
-					}
-				}
-				return jsonResponse(404, { error: "PDF not found" });
+			if (path === "/api/admin/syllabus") {
+				const auth = await requireAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const division = asStr(url.searchParams.get("division")).toLowerCase();
+				const rows =
+					division === "general" || division === "alim"
+						? await db
+								.prepare(
+									"SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
+								)
+								.bind(division)
+								.all()
+						: await db
+								.prepare(
+									"SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC",
+								)
+								.all();
+				return jsonResponse(200, { items: rows.results ?? [] });
 			}
 
 			if (path === "/api/hadith-of-the-day") {
@@ -2387,7 +2358,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const mode = asStr(data.mode).toLowerCase();
 				if (batchId === null) {
 					await db
-						.prepare("UPDATE class_sessions SET is_active = 0 WHERE session_date = ? AND batch_id IS NULL")
+						.prepare("UPDATE class_sessions SET is_active = 0 WHERE session_date = ?")
 						.bind(sessionDate)
 						.run();
 				} else {
@@ -2987,6 +2958,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const summaryBn = asStr(data.summary_bn);
 				const pdfPath = asStr(data.pdf_path);
 				const pageRange = asStr(data.page_range);
+				const isLocked = data.is_locked === 0 || data.is_locked === false ? 0 : 1;
 				if (!folderName || !titleBn) {
 					return jsonResponse(400, { error: "Folder name and title required" });
 				}
@@ -3001,8 +2973,8 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				}
 				const ins = await db
 					.prepare(
-						`INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
-						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+						`INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					)
 					.bind(
 						division,
@@ -3014,11 +2986,76 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						summaryBn,
 						pdfPath,
 						pageRange,
+						isLocked,
 						auth.user.id,
 						nowBdIso(),
 					)
 					.run();
-				return jsonResponse(201, { ok: true, id: Number(ins.meta.last_row_id) });
+				return jsonResponse(201, { ok: true, id: Number(ins.meta.last_row_id), is_locked: isLocked });
+			}
+
+			if (path === "/api/admin/syllabus/lock") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const isLocked = data.is_locked === 0 || data.is_locked === false ? 0 : 1;
+				const division = asStr(data.division).toLowerCase();
+				const folderName = asStr(data.folder_name);
+				if (data.id !== undefined && data.id !== null) {
+					const sid = parseIntStrict(data.id, undefined, "syllabus_id");
+					const upd = await db
+						.prepare("UPDATE syllabus_items SET is_locked = ? WHERE id = ?")
+						.bind(isLocked, sid)
+						.run();
+					if ((upd.meta.changes ?? 0) === 0) {
+						return jsonResponse(404, { error: "Syllabus item not found" });
+					}
+					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
+				}
+				if (folderName) {
+					const upd =
+						division === "general" || division === "alim"
+							? await db
+									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE division = ? AND folder_name = ?")
+									.bind(isLocked, division, folderName)
+									.run()
+							: await db
+									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE folder_name = ?")
+									.bind(isLocked, folderName)
+									.run();
+					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
+				}
+				if (data.all) {
+					const upd =
+						division === "general" || division === "alim"
+							? await db
+									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE division = ?")
+									.bind(isLocked, division)
+									.run()
+							: await db.prepare("UPDATE syllabus_items SET is_locked = ?").bind(isLocked).run();
+					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
+				}
+				return jsonResponse(400, { error: "Provide id, folder_name, or all=true" });
+			}
+
+			if (path === "/api/admin/syllabus/delete-folder") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const division = asStr(data.division).toLowerCase();
+				const folderName = asStr(data.folder_name);
+				if (!folderName) {
+					return jsonResponse(400, { error: "folder_name required" });
+				}
+				const del =
+					division === "general" || division === "alim"
+						? await db
+								.prepare("DELETE FROM syllabus_items WHERE division = ? AND folder_name = ?")
+								.bind(division, folderName)
+								.run()
+						: await db
+								.prepare("DELETE FROM syllabus_items WHERE folder_name = ?")
+								.bind(folderName)
+								.run();
+				return jsonResponse(200, { ok: true, deleted: del.meta.changes ?? 0 });
 			}
 
 			if (path === "/api/admin/quizzes") {

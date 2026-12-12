@@ -549,6 +549,7 @@ def init_db() -> None:
             summary_bn TEXT NOT NULL DEFAULT '',
             pdf_path TEXT NOT NULL DEFAULT '',
             page_range TEXT NOT NULL DEFAULT '',
+            is_locked INTEGER NOT NULL DEFAULT 1,
             created_by INTEGER DEFAULT NULL,
             created_at TEXT NOT NULL DEFAULT ''
         );
@@ -593,6 +594,9 @@ def init_db() -> None:
         cur.execute("ALTER TABLE daily_extras ADD COLUMN sadaqah_done INTEGER DEFAULT 0")
     if "sadaqah_note" not in extras_cols:
         cur.execute("ALTER TABLE daily_extras ADD COLUMN sadaqah_note TEXT DEFAULT ''")
+    syl_cols = {r[1] for r in cur.execute("PRAGMA table_info(syllabus_items)").fetchall()}
+    if "is_locked" not in syl_cols:
+        cur.execute("ALTER TABLE syllabus_items ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1")
 
     # Seed batches
     if cur.execute("SELECT COUNT(*) FROM batches").fetchone()[0] == 0:
@@ -798,8 +802,8 @@ def init_db() -> None:
             now_s = now_bd_iso()
             cur.executemany(
                 """
-                INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?)
                 """,
                 [
                     (r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], now_s)

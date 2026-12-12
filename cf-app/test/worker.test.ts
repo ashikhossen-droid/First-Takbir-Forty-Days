@@ -1212,14 +1212,41 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect((nisabRes.data as { silver_595g_bdt: number }).silver_595g_bdt).toBeGreaterThan(0);
 		expect((nisabRes.data as { gold_87g_bdt: number }).gold_87g_bdt).toBeGreaterThan(0);
 
-		const sylAllRes = await apiJson("/api/syllabus");
-		expect(sylAllRes.status).toBe(200);
-		expect((sylAllRes.data as { items: unknown[] }).items.length).toBeGreaterThanOrEqual(182);
-		const sylGenRes = await apiJson("/api/syllabus?division=general");
-		expect(sylGenRes.status).toBe(200);
-		expect((sylGenRes.data as { items: unknown[] }).items.length).toBeGreaterThanOrEqual(155);
+		// Syllabus Lock / Unlock / Delete / PDF protection E2E
+		const sylStuInit = await apiJson("/api/syllabus");
+		expect(sylStuInit.status).toBe(200);
+		expect((sylStuInit.data as { items: unknown[] }).items.length).toBe(0);
+
+		const sylAdmAll = await apiJson("/api/admin/syllabus", { token: aToken });
+		expect(sylAdmAll.status).toBe(200);
+		const admSylItems = (sylAdmAll.data as { items: Array<{ id: number; division: string; folder_name: string; pdf_path: string }> }).items;
+		expect(admSylItems.length).toBeGreaterThanOrEqual(173);
+		const firstGen = admSylItems.find((x) => x.division === "general")!;
 		expect((await apiJson("/api/syllabus-pdf")).status).toBe(400);
-		expect((await apiJson("/api/syllabus-pdf?path=nonexistent.pdf")).status).toBe(404);
+		// Locked PDF blocked for students (403), allowed for admin preview (200)
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`)).status).toBe(403);
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`, { token: aToken })).status).toBe(200);
+
+		// Unlock whole folder, verify student sees it and can open PDF, then re-lock
+		const unlockFolderRes = await apiJson("/api/admin/syllabus/lock", {
+			method: "POST",
+			token: aToken,
+			body: { division: "general", folder_name: firstGen.folder_name, is_locked: 0 },
+		});
+		expect(unlockFolderRes.status).toBe(200);
+		const sylStuUnlocked = await apiJson("/api/syllabus?division=general");
+		expect(sylStuUnlocked.status).toBe(200);
+		expect((sylStuUnlocked.data as { items: unknown[] }).items.length).toBeGreaterThanOrEqual(1);
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`)).status).toBe(200);
+
+		const relockRes = await apiJson("/api/admin/syllabus/lock", {
+			method: "POST",
+			token: aToken,
+			body: { id: firstGen.id, is_locked: 1 },
+		});
+		expect(relockRes.status).toBe(200);
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`)).status).toBe(403);
+		expect((await apiJson("/api/syllabus-pdf?path=nonexistent.pdf", { token: aToken })).status).toBe(404);
 
 		const attBeforeReset = await apiJson("/api/attendance/today", { token: sToken3 });
 		expect(attBeforeReset.status).toBe(200);

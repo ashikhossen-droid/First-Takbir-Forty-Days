@@ -2574,10 +2574,18 @@
       }
     }
     if (codeInput) {
-      if (state.attendanceSessionActive) {
+      if (state.attendanceSessionActive || pol.require_active_session) {
         codeInput.classList.remove("hidden");
         codeInput.placeholder = bn ? "ক্লাস পিন (যেমন: 4821)" : "Classroom PIN (e.g. 4821)";
+      } else if (!codeInput.value.trim()) {
+        codeInput.classList.add("hidden");
       }
+    }
+    if ($("btn-att-checkin")) {
+      $("btn-att-checkin").disabled = Boolean(att && att.check_in_at);
+    }
+    if ($("btn-att-checkout")) {
+      $("btn-att-checkout").disabled = !att || !att.check_in_at || Boolean(att.check_out_at);
     }
     if (toggleBtn) {
       toggleBtn.classList.toggle("hidden", state.attendanceSessionActive || Boolean(pol.require_active_session));
@@ -2771,6 +2779,8 @@
   let alimPartFilter = "all";
   let alimReaderChapter = null;
   let alimReaderSlideIdx = 0;
+  let genReaderFolder = null;
+  let genReaderSlideIdx = 0;
   let syllabusCustomItems = [];
 
   async function renderDivisionsTab(fetchRemote = false) {
@@ -2781,8 +2791,25 @@
       } catch (e) {}
     }
     const isBn = state.lang === "bn";
+    const unlockedGen = syllabusCustomItems.filter((it) => it.division === "general");
+    const unlockedAlim = syllabusCustomItems.filter((it) => it.division === "alim");
+    const unlockedPaths = new Set(unlockedGen.map((it) => it.pdf_path).filter(Boolean));
+    const genFolders = (Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [])
+      .map((fld) => ({ ...fld, pdfs: (fld.pdfs || []).filter((p) => unlockedPaths.has(p.rel_path)) }))
+      .filter((fld) => fld.pdfs.length > 0);
+    const alimPartsCount = new Set(unlockedAlim.map((it) => it.folder_name)).size;
+    if ($("div-subtab-general")) {
+      $("div-subtab-general").textContent = isBn
+        ? `জেনারেল বিভাগ (${genFolders.length} ফোল্ডার • ${unlockedGen.length} PDF)`
+        : `General (${genFolders.length} Folders • ${unlockedGen.length} PDFs)`;
+    }
+    if ($("div-subtab-alim")) {
+      $("div-subtab-alim").textContent = isBn
+        ? `আলেম বিভাগ (${alimPartsCount} পর্ব • ${unlockedAlim.length} অধ্যায় স্লাইড)`
+        : `Alim (${alimPartsCount} Parts • ${unlockedAlim.length} Chapters)`;
+    }
     if ($("lbl-divisions-title")) $("lbl-divisions-title").textContent = isBn ? "জেনারেল বিভাগ ও আলেম বিভাগ" : "General & Alim Divisions";
-    if ($("lbl-divisions-sub")) $("lbl-divisions-sub").textContent = isBn ? "ডুপ্লিকেটমুক্ত সিরিয়াল ও পার্ট-ভিত্তিক সিলেবাস ও স্লাইড" : "Deduplicated serial & part-wise syllabus & slides";
+    if ($("lbl-divisions-sub")) $("lbl-divisions-sub").textContent = isBn ? "অ্যাডমিন আনলককৃত ফোল্ডার, পাঠ্যনোট স্লাইড ও পিডিএফ" : "Admin-unlocked folders, slides & PDFs";
     if ($("div-subtab-general")) $("div-subtab-general").classList.toggle("btn-primary", divisionsSubtab === "general");
     if ($("div-subtab-alim")) $("div-subtab-alim").classList.toggle("btn-primary", divisionsSubtab === "alim");
     if ($("div-general-panel")) $("div-general-panel").classList.toggle("hidden", divisionsSubtab !== "general");
@@ -2798,9 +2825,15 @@
     const isBn = state.lang === "bn";
     const q = ($("div-general-search")?.value || "").trim().toLowerCase();
 
+    const unlockedGen = syllabusCustomItems.filter((it) => it.division === "general");
+    const unlockedByPath = new Map();
+    unlockedGen.forEach((it) => {
+      if (it.pdf_path) unlockedByPath.set(it.pdf_path, it);
+    });
+
     if (customEl) {
       const builtInPaths = new Set((Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : []).flatMap((f) => (f.pdfs || []).map((p) => p.rel_path)));
-      const customGen = syllabusCustomItems.filter((it) => it.division === "general" && !builtInPaths.has(it.pdf_path) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      const customGen = unlockedGen.filter((it) => (!it.pdf_path || !builtInPaths.has(it.pdf_path)) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
       customEl.innerHTML = customGen.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-primary);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2813,24 +2846,46 @@
     }
 
     const folders = Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [];
-    const filtered = folders.map((fld) => {
+    const unlockedFolders = folders
+      .map((fld) => {
+        const unlockedPdfs = (fld.pdfs || []).filter((p) => unlockedByPath.has(p.rel_path));
+        return { ...fld, pdfs: unlockedPdfs };
+      })
+      .filter((fld) => fld.pdfs.length > 0);
+
+    if (unlockedFolders.length === 0 && (!customEl || !customEl.innerHTML.trim())) {
+      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500;">🔒 ${isBn ? "বর্তমানে জেনারেল বিভাগের কোনো ফোল্ডার বা পিডিএফ আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No General folders or PDFs are unlocked yet. An admin must unlock them first."}</p></div>`;
+      return;
+    }
+
+    const filtered = unlockedFolders.map((fld) => {
       const folderMatch = !q || fld.folder.toLowerCase().includes(q);
       const pdfs = folderMatch ? fld.pdfs : fld.pdfs.filter((p) => `${p.name} ${p.filename}`.toLowerCase().includes(q));
       return { ...fld, pdfs };
     }).filter((fld) => fld.pdfs.length > 0);
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<p class="brand-subtitle">${isBn ? "কোনো ফোল্ডার বা পিডিএফ পাওয়া যায়নি।" : "No folders or PDFs found."}</p>`;
+      listEl.innerHTML = unlockedFolders.length === 0 ? "" : `<p class="brand-subtitle">${isBn ? "খোঁজার সাথে মিল রয়েছে এমন কোনো আনলককৃত ফোল্ডার পাওয়া যায়নি।" : "No unlocked folders match your search."}</p>`;
       return;
     }
 
+    const tokQ = state.token ? `&token=${encodeURIComponent(state.token)}` : "";
     listEl.innerHTML = filtered.map((fld) => `
       <details class="card card-sm stack-sm" ${q ? "open" : ""}>
-        <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span>${escapeHtml(fld.folder)}</span>
-          <span class="pill">${fld.pdfs.length} ${isBn ? "টি পিডিএফ" : "PDFs"}</span>
+        <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span>📂 ${escapeHtml(fld.folder)}</span>
+          <span style="display:flex; gap:6px; align-items:center;">
+            ${fld.slides && fld.slides.length ? `<span class="pill gold">${fld.slides.length} ${isBn ? "স্লাইড" : "Slides"}</span>` : ""}
+            <span class="pill">${fld.pdfs.length} ${isBn ? "টি পিডিএফ" : "PDFs"}</span>
+          </span>
         </summary>
         <div class="stack-sm" style="margin-top:10px;">
+          ${fld.slides && fld.slides.length ? `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:var(--surface-muted); border-radius:8px;">
+              <strong>📑 ${isBn ? "এই ফোল্ডারের প্রেজেন্টেশন স্লাইড ও পাঠ্যনোট" : "Folder Presentation Slides & Notes"} (${fld.slides.length})</strong>
+              <button type="button" class="btn btn-gold btn-sm" data-open-gen-slides="${fld.serial}">${isBn ? "স্লাইড পড়ুন" : "Open Slides"}</button>
+            </div>
+          ` : ""}
           ${fld.pdfs.map((pdf) => `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
               <div style="flex:1; min-width:200px;">
@@ -2840,7 +2895,7 @@
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button type="button" class="btn btn-primary btn-sm" data-open-gen-pdf="${escapeHtml(pdf.rel_path)}" data-gen-pdf-title="${escapeHtml(`${fld.folder} — Part ${pdf.part}: ${pdf.name}`)}">${isBn ? "স্লাইড / পিডিএফ পড়ুন" : "Read Here"}</button>
-                <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}" target="_blank" rel="noopener">${isBn ? "নতুন ট্যাবে খুলুন" : "New Tab"}</a>
+                <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}${tokQ}" target="_blank" rel="noopener">${isBn ? "নতুন ট্যাবে খুলুন" : "New Tab"}</a>
               </div>
             </div>
           `).join("")}
@@ -2848,9 +2903,42 @@
       </details>
     `).join("");
 
+    listEl.querySelectorAll("[data-open-gen-slides]").forEach((btn) => {
+      btn.addEventListener("click", () => openGeneralSlideDeck(Number(btn.dataset.openGenSlides), 0));
+    });
     listEl.querySelectorAll("[data-open-gen-pdf]").forEach((btn) => {
       btn.addEventListener("click", () => openGeneralPdfViewer(btn.dataset.openGenPdf, btn.dataset.genPdfTitle));
     });
+  }
+
+  function openGeneralSlideDeck(serial, slideIdx = 0) {
+    const folders = Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [];
+    const fld = folders.find((f) => Number(f.serial) === Number(serial));
+    if (!fld || !Array.isArray(fld.slides) || fld.slides.length === 0) return;
+    genReaderFolder = fld;
+    genReaderSlideIdx = Math.max(0, Math.min(slideIdx, fld.slides.length - 1));
+    const slide = fld.slides[genReaderSlideIdx];
+    const isBn = state.lang === "bn";
+    const box = $("div-general-slide-reader");
+    if (!box) return;
+    box.classList.remove("hidden");
+    $("gen-reader-folder-badge").textContent = fld.folder;
+    $("gen-reader-slide-title").textContent = slide.slideTitle;
+    $("gen-reader-slide-sub").textContent = slide.subtitle || "";
+    $("gen-reader-slide-counter").textContent = `${isBn ? "স্লাইড" : "Slide"} ${genReaderSlideIdx + 1} / ${fld.slides.length}`;
+    if ($("gen-reader-slide-pills")) {
+      $("gen-reader-slide-pills").innerHTML = fld.slides.map((s, idx) => `
+        <button type="button" class="btn btn-sm ${idx === genReaderSlideIdx ? "btn-primary" : ""}" data-jump-gen-slide="${idx}">${isBn ? "স্লাইড" : "Slide"} ${idx + 1}</button>
+      `).join("");
+      $("gen-reader-slide-pills").querySelectorAll("[data-jump-gen-slide]").forEach((b) => {
+        b.addEventListener("click", () => openGeneralSlideDeck(fld.serial, Number(b.dataset.jumpGenSlide)));
+      });
+    }
+    $("gen-reader-left").innerHTML = (slide.left || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+    $("gen-reader-right").innerHTML = (slide.right || []).map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+    $("gen-reader-prev").disabled = genReaderSlideIdx <= 0;
+    $("gen-reader-next").disabled = genReaderSlideIdx >= fld.slides.length - 1;
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function openGeneralPdfViewer(relPath, titleText) {
@@ -2859,7 +2947,8 @@
     const titleEl = $("gen-pdf-viewer-title");
     const tabLink = $("gen-pdf-newtab");
     if (!box || !frame) return;
-    const pdfUrl = `/api/syllabus-pdf?path=${encodeURIComponent(relPath)}`;
+    const tokQ = state.token ? `&token=${encodeURIComponent(state.token)}` : "";
+    const pdfUrl = `/api/syllabus-pdf?path=${encodeURIComponent(relPath)}${tokQ}`;
     if (titleEl) titleEl.textContent = titleText || relPath;
     if (tabLink) tabLink.href = pdfUrl;
     frame.src = pdfUrl;
@@ -2874,9 +2963,12 @@
     const isBn = state.lang === "bn";
     const q = ($("div-alim-search")?.value || "").trim().toLowerCase();
 
+    const unlockedAlim = syllabusCustomItems.filter((it) => it.division === "alim");
+    const unlockedAlimKeys = new Set(unlockedAlim.map((it) => `${it.folder_name}::${it.title_bn}`));
+
     if (customEl) {
       const builtInAlimKeys = new Set((Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : []).flatMap((pt) => (pt.chapters || []).map((ch) => `${pt.partTitleBn}::${ch.titleBn}`)));
-      const customAlim = syllabusCustomItems.filter((it) => it.division === "alim" && !builtInAlimKeys.has(`${it.folder_name}::${it.title_bn}`) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      const customAlim = unlockedAlim.filter((it) => !builtInAlimKeys.has(`${it.folder_name}::${it.title_bn}`) && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
       customEl.innerHTML = customAlim.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-gold);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2889,7 +2981,19 @@
     }
 
     const parts = Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : [];
-    const visibleParts = parts
+    const unlockedParts = parts
+      .map((pt) => ({
+        ...pt,
+        chapters: (pt.chapters || []).filter((ch) => unlockedAlimKeys.has(`${pt.partTitleBn}::${ch.titleBn}`)),
+      }))
+      .filter((pt) => pt.chapters.length > 0);
+
+    if (unlockedParts.length === 0 && (!customEl || !customEl.innerHTML.trim())) {
+      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500;">🔒 ${isBn ? "বর্তমানে আলেম বিভাগের কোনো অধ্যায় বা স্লাইড আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No Alim chapters or slides are unlocked yet. An admin must unlock them first."}</p></div>`;
+      return;
+    }
+
+    const visibleParts = unlockedParts
       .filter((pt) => alimPartFilter === "all" || String(pt.partNo) === String(alimPartFilter))
       .map((pt) => {
         const chapters = pt.chapters.filter((ch) => {
@@ -2902,7 +3006,7 @@
       .filter((pt) => pt.chapters.length > 0);
 
     if (visibleParts.length === 0) {
-      listEl.innerHTML = `<p class="brand-subtitle">${isBn ? "কোনো পর্ব বা অধ্যায় পাওয়া যায়নি।" : "No Alim parts or chapters found."}</p>`;
+      listEl.innerHTML = unlockedParts.length === 0 ? "" : `<p class="brand-subtitle">${isBn ? "কোনো পর্ব বা অধ্যায় পাওয়া যায়নি।" : "No Alim parts or chapters found."}</p>`;
       return;
     }
 
@@ -3415,6 +3519,19 @@
     }
     if ($("div-general-search")) {
       $("div-general-search").addEventListener("input", () => renderGeneralSyllabus());
+    }
+    if ($("gen-reader-close")) {
+      $("gen-reader-close").addEventListener("click", () => $("div-general-slide-reader").classList.add("hidden"));
+    }
+    if ($("gen-reader-prev")) {
+      $("gen-reader-prev").addEventListener("click", () => {
+        if (genReaderFolder && genReaderSlideIdx > 0) openGeneralSlideDeck(genReaderFolder.serial, genReaderSlideIdx - 1);
+      });
+    }
+    if ($("gen-reader-next")) {
+      $("gen-reader-next").addEventListener("click", () => {
+        if (genReaderFolder && genReaderSlideIdx < genReaderFolder.slides.length - 1) openGeneralSlideDeck(genReaderFolder.serial, genReaderSlideIdx + 1);
+      });
     }
     if ($("gen-pdf-viewer-close")) {
       $("gen-pdf-viewer-close").addEventListener("click", () => {

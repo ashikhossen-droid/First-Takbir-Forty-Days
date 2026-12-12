@@ -252,6 +252,7 @@ CREATE TABLE IF NOT EXISTS syllabus_items (
     summary_bn TEXT NOT NULL DEFAULT '',
     pdf_path TEXT NOT NULL DEFAULT '',
     page_range TEXT NOT NULL DEFAULT '',
+    is_locked INTEGER NOT NULL DEFAULT 1,
     created_by INTEGER DEFAULT NULL,
     created_at TEXT NOT NULL DEFAULT ''
 );

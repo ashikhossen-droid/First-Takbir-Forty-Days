@@ -874,6 +874,24 @@ def main():
             st, _, nisab = req(base_url, "/api/zakat/nisab")
             assert st == 200 and nisab["silver_595g_bdt"] > 0 and nisab["gold_87g_bdt"] > 0
 
+            # Syllabus Lock/Unlock/Delete/PDF Protection parity tests
+            st, _, stu_syl_init = req(base_url, "/api/syllabus")
+            assert st == 200 and len(stu_syl_init["items"]) == 0
+            st, _, adm_syl_all = req(base_url, "/api/admin/syllabus", token=a_token)
+            assert st == 200 and len(adm_syl_all["items"]) >= 173
+            gen_sample = next(it for it in adm_syl_all["items"] if it["division"] == "general")
+            expect_http_error(403, base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}")
+            st, _, adm_pdf_preview = req(base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}", token=a_token)
+            assert st == 200 and adm_pdf_preview.startswith(b"%PDF-")
+            st, _, lock_res = req(base_url, "/api/admin/syllabus/lock", method="POST", token=a_token, body={"id": gen_sample["id"], "is_locked": 0})
+            assert st == 200 and lock_res["updated"] == 1
+            st, _, stu_syl_one = req(base_url, "/api/syllabus")
+            assert st == 200 and len(stu_syl_one["items"]) == 1
+            st, _, stu_pdf_ok = req(base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}")
+            assert st == 200 and stu_pdf_ok.startswith(b"%PDF-")
+            st, _, _ = req(base_url, "/api/admin/syllabus/lock", method="POST", token=a_token, body={"id": gen_sample["id"], "is_locked": 1})
+            expect_http_error(403, base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}")
+
             # Reset-data clears prayers, quizzes, AND class_attendance
             st, _, att_before_reset = req(base_url, "/api/attendance/today", token=s_token_3)
             assert st == 200 and att_before_reset["attendance"] is not None
