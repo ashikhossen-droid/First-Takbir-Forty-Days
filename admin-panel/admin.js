@@ -1201,10 +1201,54 @@
 
   let admDivSubtab = "general";
   let admAlimPartFilter = "all";
+  let admSelectedBatchId = 0; // 0 = All Batches, >0 = specific batch_id
   let admGenReaderFolder = null;
   let admGenReaderSlideIdx = 0;
   let admAlimReaderChapter = null;
   let admAlimReaderSlideIdx = 0;
+
+  function isItemUnlockedForBatch(it, batchId) {
+    if (!it) return false;
+    const un = Array.isArray(it.unlocked_batches) ? it.unlocked_batches : [];
+    const lk = Array.isArray(it.locked_batches) ? it.locked_batches : [];
+    const bid = Number(batchId || 0);
+    if (bid === 0) return un.includes(0);
+    return un.includes(bid) || (un.includes(0) && !lk.includes(bid));
+  }
+
+  function formatUnlockedBatches(it) {
+    const isBn = state.lang === "bn";
+    const un = Array.isArray(it.unlocked_batches) ? it.unlocked_batches : [];
+    const lk = Array.isArray(it.locked_batches) ? it.locked_batches : [];
+    const batches = state.batches || [];
+    const labels = [];
+    if (un.includes(0)) {
+      labels.push(isBn ? "সব ব্যাচ" : "All");
+    }
+    batches.forEach((b) => {
+      if (un.includes(b.id)) {
+        labels.push(b.name.split(" ")[0]);
+      } else if (un.includes(0) && lk.includes(b.id)) {
+        labels.push(`${b.name.split(" ")[0]} (লকড)`);
+      }
+    });
+    return labels.length ? labels.join(", ") : (isBn ? "কোনো ব্যাচেই আনলক নয়" : "Locked for all");
+  }
+
+  function renderBatchChipsHtml(it) {
+    const un = Array.isArray(it.unlocked_batches) ? it.unlocked_batches : [];
+    const batches = state.batches || [];
+    const allChipActive = un.includes(0);
+    const chips = [
+      `<button type="button" class="btn btn-sm ${allChipActive ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="0" data-adm-chip-next="${allChipActive ? 1 : 0}">${allChipActive ? "✓ " : ""}সব ব্যাচ</button>`,
+      ...batches.map((b) => {
+        const active = isItemUnlockedForBatch(it, b.id);
+        const shortName = escapeHtml(b.name.split(" ")[0]);
+        return `<button type="button" class="btn btn-sm ${active ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="${b.id}" data-adm-chip-next="${active ? 1 : 0}">${active ? "✓ " : ""}${shortName}</button>`;
+      }),
+    ];
+    return `<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; align-items:center;"><small class="brand-subtitle">ব্যাচ:</small>${chips.join("")}</div>`;
+  }
 
   async function toggleSyllabusLock(payload, toastText) {
     try {
@@ -1318,23 +1362,51 @@
   function renderAdminDivisions() {
     const isBn = state.lang === "bn";
     const items = state.syllabusItems || [];
+    const batches = state.batches || [];
+
+    // Populate batch selectors cleanly
+    const populateBatchSel = (selEl, selectedVal) => {
+      if (!selEl) return;
+      const cur = String(selectedVal ?? selEl.value ?? "0");
+      selEl.innerHTML = `<option value="0">${isBn ? "সকল ব্যাচ (All Batches)" : "All Batches"}</option>` +
+        batches.map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`).join("");
+      if ([...selEl.options].some((o) => o.value === cur)) {
+        selEl.value = cur;
+      } else {
+        selEl.value = "0";
+      }
+    };
+    populateBatchSel($("adm-syl-batch-select"), admSelectedBatchId);
+    admSelectedBatchId = Number($("adm-syl-batch-select")?.value || 0);
+    populateBatchSel($("adm-syl-batch-id"));
+
+    const activeBatchName =
+      admSelectedBatchId === 0
+        ? (isBn ? "সকল ব্যাচ" : "All Batches")
+        : (batches.find((b) => b.id === admSelectedBatchId)?.name || `Batch #${admSelectedBatchId}`);
+    if ($("adm-syl-batch-hint")) {
+      $("adm-syl-batch-hint").textContent = isBn
+        ? `সক্রিয় টার্গেট: ${activeBatchName} — নিচের আনলক/লক বাটনগুলো শুধু "${activeBatchName}"-এ প্রযোজ্য হবে (অথবা প্রতিটি আইটেমের ব্যাচ পিল দিয়ে আলাদা ব্যাচ বেছে নিন)।`
+        : `Target: ${activeBatchName}`;
+    }
+
     const genItems = items.filter((it) => it.division === "general");
     const alimItems = items.filter((it) => it.division === "alim");
-    const unlockedCount = items.filter((it) => Number(it.is_locked) === 0).length;
+    const unlockedCount = items.filter((it) => isItemUnlockedForBatch(it, admSelectedBatchId)).length;
 
     if ($("adm-div-summary-pill")) {
       $("adm-div-summary-pill").textContent = isBn
-        ? `মোট: ${items.length} আইটেম • আনলকড: ${unlockedCount} • লকড: ${items.length - unlockedCount}`
-        : `Total: ${items.length} • Unlocked: ${unlockedCount} • Locked: ${items.length - unlockedCount}`;
+        ? `${activeBatchName}: ${unlockedCount}/${items.length} আনলকড`
+        : `${activeBatchName}: ${unlockedCount}/${items.length} Unlocked`;
     }
     if ($("adm-div-subtab-general")) {
-      const genUn = genItems.filter((it) => Number(it.is_locked) === 0).length;
-      $("adm-div-subtab-general").textContent = isBn ? `জেনারেল বিভাগ (${genUn}/${genItems.length} আনলকড)` : `General (${genUn}/${genItems.length})`;
+      const genUn = genItems.filter((it) => isItemUnlockedForBatch(it, admSelectedBatchId)).length;
+      $("adm-div-subtab-general").textContent = isBn ? `জেনারেল বিভাগ (${genUn}/${genItems.length})` : `General (${genUn}/${genItems.length})`;
       $("adm-div-subtab-general").classList.toggle("btn-primary", admDivSubtab === "general");
     }
     if ($("adm-div-subtab-alim")) {
-      const alimUn = alimItems.filter((it) => Number(it.is_locked) === 0).length;
-      $("adm-div-subtab-alim").textContent = isBn ? `আলেম বিভাগ (${alimUn}/${alimItems.length} আনলকড)` : `Alim (${alimUn}/${alimItems.length})`;
+      const alimUn = alimItems.filter((it) => isItemUnlockedForBatch(it, admSelectedBatchId)).length;
+      $("adm-div-subtab-alim").textContent = isBn ? `আলেম বিভাগ (${alimUn}/${alimItems.length})` : `Alim (${alimUn}/${alimItems.length})`;
       $("adm-div-subtab-alim").classList.toggle("btn-primary", admDivSubtab === "alim");
     }
     if ($("adm-div-general-panel")) $("adm-div-general-panel").classList.toggle("hidden", admDivSubtab !== "general");
@@ -1343,13 +1415,12 @@
     const q = ($("adm-syl-search")?.value || "").trim().toLowerCase();
     const tokQ = state.token ? `&token=${encodeURIComponent(state.token)}` : "";
 
-    // Map D1 items by pdf_path and by alim key
     const genDbByPath = new Map();
     genItems.forEach((it) => { if (it.pdf_path) genDbByPath.set(it.pdf_path, it); });
     const alimDbByKey = new Map();
     alimItems.forEach((it) => alimDbByKey.set(`${it.folder_name}::${it.title_bn}`, it));
 
-    // General Division Panel (mirroring student panel + Lock/Unlock/Delete/Read)
+    // General Division Panel (mirroring student panel + Per-Batch Lock/Unlock/Delete/Read)
     const genListEl = $("adm-syl-general-list");
     if (genListEl) {
       const folders = Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [];
@@ -1365,7 +1436,7 @@
 
       genListEl.innerHTML = activeFolders.length
         ? activeFolders.map((fld) => {
-            const unCount = fld.pdfs.filter((p) => Number(p.dbItem.is_locked) === 0).length;
+            const unCount = fld.pdfs.filter((p) => isItemUnlockedForBatch(p.dbItem, admSelectedBatchId)).length;
             const allUnlocked = unCount === fld.pdfs.length;
             return `
               <details class="card card-sm stack-sm" ${q ? "open" : ""}>
@@ -1376,21 +1447,23 @@
                     ${fld.slides && fld.slides.length ? `<span class="pill gold">${fld.slides.length} স্লাইড</span>` : ""}
                   </span>
                 </summary>
-                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding:6px 8px; background:var(--bg-subtle); border-radius:8px;">
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding:6px 8px; background:var(--bg-subtle); border-radius:8px; align-items:center;">
                   ${fld.slides && fld.slides.length ? `<button type="button" class="btn btn-gold btn-sm" data-adm-gen-slides="${fld.serial}">📑 স্লাইড পড়ুন (${fld.slides.length})</button>` : ""}
-                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="general" data-adm-folder-name="${escapeHtml(fld.folder)}">${allUnlocked ? "🔒 পুরো ফোল্ডার লক করুন" : "🔓 পুরো ফোল্ডার আনলক করুন"}</button>
+                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="general" data-adm-folder-name="${escapeHtml(fld.folder)}">${allUnlocked ? `🔒 ফোল্ডার লক (${escapeHtml(activeBatchName)})` : `🔓 ফোল্ডার আনলক (${escapeHtml(activeBatchName)})`}</button>
                   <button type="button" class="btn btn-sm" data-adm-folder-del="general" data-adm-folder-name="${escapeHtml(fld.folder)}">🗑 ফোল্ডার মুছুন</button>
                 </div>
                 <div class="stack-sm" style="margin-top:8px;">
                   ${fld.pdfs.map((pdf) => {
-                    const locked = Number(pdf.dbItem.is_locked) !== 0;
+                    const unlockedHere = isItemUnlockedForBatch(pdf.dbItem, admSelectedBatchId);
+                    const locked = !unlockedHere;
                     return `
                       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
-                        <div style="flex:1; min-width:210px;">
+                        <div style="flex:1; min-width:220px;">
                           <span class="pill ${locked ? "warn" : "success"}" style="margin-right:6px;">${locked ? "🔒 লকড" : "🔓 আনলকড"}</span>
                           <span class="pill" style="margin-right:6px;">Part ${pdf.part}</span>
                           <strong>${escapeHtml(pdf.name)}</strong>
                           <span class="brand-subtitle" style="margin-left:6px;">(${pdf.size_mb} MB)</span>
+                          ${renderBatchChipsHtml(pdf.dbItem)}
                         </div>
                         <div style="display:flex; gap:6px; flex-wrap:wrap;">
                           <button type="button" class="btn btn-sm" data-adm-gen-pdf="${escapeHtml(pdf.rel_path)}" data-adm-gen-title="${escapeHtml(`${fld.folder} — Part ${pdf.part}: ${pdf.name}`)}">📄 পড়ুন</button>
@@ -1416,8 +1489,8 @@
       genListEl.querySelectorAll("[data-adm-folder-lock]").forEach((btn) => {
         btn.addEventListener("click", () =>
           toggleSyllabusLock(
-            { division: btn.dataset.admFolderDiv, folder_name: btn.dataset.admFolderName, is_locked: Number(btn.dataset.admFolderLock) },
-            Number(btn.dataset.admFolderLock) === 0 ? "ফোল্ডারটি আনলক করা হয়েছে" : "ফোল্ডারটি লক করা হয়েছে",
+            { division: btn.dataset.admFolderDiv, folder_name: btn.dataset.admFolderName, batch_id: admSelectedBatchId, is_locked: Number(btn.dataset.admFolderLock) },
+            Number(btn.dataset.admFolderLock) === 0 ? `${activeBatchName}-এ ফোল্ডার আনলক করা হয়েছে` : `${activeBatchName}-এ ফোল্ডার লক করা হয়েছে`,
           ),
         );
       });
@@ -1427,8 +1500,15 @@
       genListEl.querySelectorAll("[data-adm-item-lock]").forEach((btn) => {
         btn.addEventListener("click", () =>
           toggleSyllabusLock(
-            { id: Number(btn.dataset.admItemLock), is_locked: Number(btn.dataset.admNextLock) },
-            Number(btn.dataset.admNextLock) === 0 ? "আইটেম আনলক করা হয়েছে" : "আইটেম লক করা হয়েছে",
+            { id: Number(btn.dataset.admItemLock), batch_id: admSelectedBatchId, is_locked: Number(btn.dataset.admNextLock) },
+            Number(btn.dataset.admNextLock) === 0 ? `${activeBatchName}-এ আনলক হয়েছে` : `${activeBatchName}-এ লক হয়েছে`,
+          ),
+        );
+      });
+      genListEl.querySelectorAll("[data-adm-batch-chip]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          toggleSyllabusLock(
+            { id: Number(btn.dataset.admBatchChip), batch_id: Number(btn.dataset.admChipBid), is_locked: Number(btn.dataset.admChipNext) },
           ),
         );
       });
@@ -1446,7 +1526,7 @@
       });
     }
 
-    // Alim Division Panel (mirroring student panel + Lock/Unlock/Delete/Read)
+    // Alim Division Panel (mirroring student panel + Per-Batch Lock/Unlock/Delete/Read)
     const alimListEl = $("adm-syl-alim-list");
     if (alimListEl) {
       const parts = Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : [];
@@ -1463,7 +1543,7 @@
 
       alimListEl.innerHTML = activeParts.length
         ? activeParts.map((pt) => {
-            const unCount = pt.chapters.filter((ch) => Number(ch.dbItem.is_locked) === 0).length;
+            const unCount = pt.chapters.filter((ch) => isItemUnlockedForBatch(ch.dbItem, admSelectedBatchId)).length;
             const allUnlocked = unCount === pt.chapters.length;
             return `
               <details class="card card-sm stack-sm" open>
@@ -1475,12 +1555,12 @@
                   </span>
                 </summary>
                 <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding:6px 8px; background:var(--bg-subtle); border-radius:8px;">
-                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">${allUnlocked ? "🔒 পুরো পর্ব লক করুন" : "🔓 পুরো পর্ব আনলক করুন"}</button>
+                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">${allUnlocked ? `🔒 পুরো পর্ব লক (${escapeHtml(activeBatchName)})` : `🔓 পুরো পর্ব আনলক (${escapeHtml(activeBatchName)})`}</button>
                   <button type="button" class="btn btn-sm" data-adm-folder-del="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">🗑 পর্ব মুছুন</button>
                 </div>
                 <div class="grid-2" style="margin-top:10px;">
                   ${pt.chapters.map((ch) => {
-                    const locked = Number(ch.dbItem.is_locked) !== 0;
+                    const locked = !isItemUnlockedForBatch(ch.dbItem, admSelectedBatchId);
                     return `
                       <article class="card card-sm stack-sm" style="border:1px solid var(--border-hairline);">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
@@ -1488,6 +1568,7 @@
                           <span class="pill ${locked ? "warn" : "success"}">${locked ? "🔒 লকড" : "🔓 আনলকড"}</span>
                         </div>
                         <p class="brand-subtitle" style="margin:0;">পৃষ্ঠা ${escapeHtml(ch.pageRange)} • ${ch.slides.length} টি স্লাইড — ${escapeHtml(ch.slides[0]?.slideTitle || "")}</p>
+                        ${renderBatchChipsHtml(ch.dbItem)}
                         <div style="display:flex; gap:6px; flex-wrap:wrap;">
                           <button type="button" class="btn btn-gold btn-sm" data-adm-open-alim="${escapeHtml(ch.id)}">📖 স্লাইড পড়ুন</button>
                           <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-item-lock="${ch.dbItem.id}" data-adm-next-lock="${locked ? 0 : 1}">${locked ? "🔓 আনলক" : "🔒 লক"}</button>
@@ -1508,8 +1589,8 @@
       alimListEl.querySelectorAll("[data-adm-folder-lock]").forEach((btn) => {
         btn.addEventListener("click", () =>
           toggleSyllabusLock(
-            { division: btn.dataset.admFolderDiv, folder_name: btn.dataset.admFolderName, is_locked: Number(btn.dataset.admFolderLock) },
-            Number(btn.dataset.admFolderLock) === 0 ? "পর্বটি আনলক করা হয়েছে" : "পর্বটি লক করা হয়েছে",
+            { division: btn.dataset.admFolderDiv, folder_name: btn.dataset.admFolderName, batch_id: admSelectedBatchId, is_locked: Number(btn.dataset.admFolderLock) },
+            Number(btn.dataset.admFolderLock) === 0 ? `${activeBatchName}-এ পর্ব আনলক হয়েছে` : `${activeBatchName}-এ পর্ব লক হয়েছে`,
           ),
         );
       });
@@ -1519,8 +1600,15 @@
       alimListEl.querySelectorAll("[data-adm-item-lock]").forEach((btn) => {
         btn.addEventListener("click", () =>
           toggleSyllabusLock(
-            { id: Number(btn.dataset.admItemLock), is_locked: Number(btn.dataset.admNextLock) },
-            Number(btn.dataset.admNextLock) === 0 ? "অধ্যায় আনলক করা হয়েছে" : "অধ্যায় লক করা হয়েছে",
+            { id: Number(btn.dataset.admItemLock), batch_id: admSelectedBatchId, is_locked: Number(btn.dataset.admNextLock) },
+            Number(btn.dataset.admNextLock) === 0 ? `${activeBatchName}-এ অধ্যায় আনলক হয়েছে` : `${activeBatchName}-এ অধ্যায় লক হয়েছে`,
+          ),
+        );
+      });
+      alimListEl.querySelectorAll("[data-adm-batch-chip]").forEach((btn) => {
+        btn.addEventListener("click", () =>
+          toggleSyllabusLock(
+            { id: Number(btn.dataset.admBatchChip), batch_id: Number(btn.dataset.admChipBid), is_locked: Number(btn.dataset.admChipNext) },
           ),
         );
       });
@@ -2031,16 +2119,28 @@
         document.querySelectorAll(sel).forEach((d) => { d.open = false; });
       });
     }
+    if ($("adm-syl-batch-select")) {
+      $("adm-syl-batch-select").addEventListener("change", () => {
+        admSelectedBatchId = Number($("adm-syl-batch-select").value || 0);
+        renderAdminDivisions();
+      });
+    }
     if ($("adm-syl-unlock-all")) {
       $("adm-syl-unlock-all").addEventListener("click", () => {
         const divName = admDivSubtab === "alim" ? "alim" : "general";
-        toggleSyllabusLock({ all: true, division: divName, is_locked: 0 }, `${divName === "alim" ? "আলেম" : "জেনারেল"} বিভাগের সব আইটেম আনলক করা হয়েছে`);
+        toggleSyllabusLock(
+          { all: true, division: divName, batch_id: admSelectedBatchId, is_locked: 0 },
+          `${divName === "alim" ? "আলেম" : "জেনারেল"} বিভাগের সব আইটেম নির্বাচিত ব্যাচে আনলক করা হয়েছে`,
+        );
       });
     }
     if ($("adm-syl-lock-all")) {
       $("adm-syl-lock-all").addEventListener("click", () => {
         const divName = admDivSubtab === "alim" ? "alim" : "general";
-        toggleSyllabusLock({ all: true, division: divName, is_locked: 1 }, `${divName === "alim" ? "আলেম" : "জেনারেল"} বিভাগের সব আইটেম লক করা হয়েছে`);
+        toggleSyllabusLock(
+          { all: true, division: divName, batch_id: admSelectedBatchId, is_locked: 1 },
+          `${divName === "alim" ? "আলেম" : "জেনারেল"} বিভাগের সব আইটেম নির্বাচিত ব্যাচে লক করা হয়েছে`,
+        );
       });
     }
     document.querySelectorAll("[data-adm-alim-part]").forEach((btn) => {
@@ -2097,6 +2197,7 @@
               page_range: $("adm-syl-pages").value.trim(),
               summary_bn: $("adm-syl-summary").value.trim(),
               is_locked: $("adm-syl-unlock-now")?.checked ? 0 : 1,
+              batch_id: Number($("adm-syl-batch-id")?.value || admSelectedBatchId || 0),
             },
           });
           $("adm-syllabus-form").reset();

@@ -257,6 +257,15 @@ CREATE TABLE IF NOT EXISTS syllabus_items (
     created_at TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS syllabus_batch_access (
+    syllabus_id INTEGER NOT NULL,
+    batch_id INTEGER NOT NULL,
+    is_locked INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (syllabus_id, batch_id),
+    FOREIGN KEY (syllabus_id) REFERENCES syllabus_items(id) ON DELETE CASCADE
+);
+
 -- Seed batches idempotently
 INSERT OR IGNORE INTO batches (name, description, start_date, is_active, created_at) VALUES
 ('Batch-01 (তাকবীর)', 'আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — প্রথম ব্যাচ', date('now', '+6 hours'), 1, datetime('now', '+6 hours')),

@@ -553,6 +553,15 @@ def init_db() -> None:
             created_by INTEGER DEFAULT NULL,
             created_at TEXT NOT NULL DEFAULT ''
         );
+
+        CREATE TABLE IF NOT EXISTS syllabus_batch_access (
+            syllabus_id INTEGER NOT NULL,
+            batch_id INTEGER NOT NULL,
+            is_locked INTEGER NOT NULL DEFAULT 1,
+            updated_at TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (syllabus_id, batch_id),
+            FOREIGN KEY (syllabus_id) REFERENCES syllabus_items(id) ON DELETE CASCADE
+        );
         """
     )
 

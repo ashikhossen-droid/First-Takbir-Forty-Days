@@ -788,19 +788,38 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if (!relPath) {
 					return jsonResponse(400, { error: "PDF path required" });
 				}
-				const sylRow = await db
-					.prepare(
-						"SELECT is_locked FROM syllabus_items WHERE pdf_path = ? ORDER BY is_locked ASC LIMIT 1",
-					)
-					.bind(relPath)
-					.first<{ is_locked: number }>();
-				if (!sylRow || sylRow.is_locked !== 0) {
-					const authUser = await getAuthUser(request, url, db);
-					const isStaff = authUser && (authUser.role === "admin" || authUser.role === "scholar");
-					if (!isStaff) {
+				const authUser = await getAuthUser(request, url, db);
+				const isStaff = Boolean(authUser && (authUser.role === "admin" || authUser.role === "scholar"));
+				if (!isStaff) {
+					const userBid = authUser ? Number(authUser.batch_id || 0) : 0;
+					const unlockedRow =
+						userBid > 0
+							? await db
+									.prepare(
+										`SELECT s.id FROM syllabus_items s
+										 WHERE s.pdf_path = ? AND (
+										   EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = ? AND a.is_locked = 0)
+										   OR (
+										     EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = 0 AND a.is_locked = 0)
+										     AND NOT EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = ? AND a.is_locked = 1)
+										   )
+										 ) LIMIT 1`,
+									)
+									.bind(relPath, userBid, userBid)
+									.first<{ id: number }>()
+							: await db
+									.prepare(
+										`SELECT s.id FROM syllabus_items s
+										 WHERE s.pdf_path = ?
+										   AND EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = 0 AND a.is_locked = 0)
+										 LIMIT 1`,
+									)
+									.bind(relPath)
+									.first<{ id: number }>();
+					if (!unlockedRow) {
 						return jsonResponse(403, {
 							error: "Locked by admin",
-							error_bn: "এই পাঠটি বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।",
+							error_bn: "এই পাঠটি আপনার ব্যাচের জন্য বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।",
 						});
 					}
 				}
@@ -882,17 +901,25 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 			if (path === "/api/syllabus") {
 				const division = asStr(url.searchParams.get("division")).toLowerCase();
 				const wantAll = url.searchParams.get("include_locked") === "1";
-				let includeLocked = false;
-				if (wantAll) {
-					const authUser = await getAuthUser(request, url, db);
-					includeLocked = Boolean(
-						authUser && (authUser.role === "admin" || authUser.role === "scholar"),
-					);
-				}
+				const authUser = await getAuthUser(request, url, db);
+				const isStaff = Boolean(authUser && (authUser.role === "admin" || authUser.role === "scholar"));
+				const includeLocked = wantAll && isStaff;
 				const whereParts: string[] = [];
 				const binds: unknown[] = [];
 				if (!includeLocked) {
-					whereParts.push("COALESCE(is_locked, 1) = 0");
+					const userBid = authUser ? Number(authUser.batch_id || 0) : 0;
+					if (userBid > 0) {
+						whereParts.push(
+							`(EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = ? AND a.is_locked = 0)
+							  OR (EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = 0 AND a.is_locked = 0)
+							      AND NOT EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = ? AND a.is_locked = 1)))`,
+						);
+						binds.push(userBid, userBid);
+					} else {
+						whereParts.push(
+							"EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = 0 AND a.is_locked = 0)",
+						);
+					}
 				}
 				if (division === "general" || division === "alim") {
 					whereParts.push("division = ?");
@@ -910,20 +937,45 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const auth = await requireAdmin(request, url, db);
 				if ("error" in auth) return auth.error;
 				const division = asStr(url.searchParams.get("division")).toLowerCase();
-				const rows =
+				const [rows, accessRes] = await Promise.all([
 					division === "general" || division === "alim"
-						? await db
+						? db
 								.prepare(
 									"SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
 								)
 								.bind(division)
-								.all()
-						: await db
+								.all<Record<string, unknown>>()
+						: db
 								.prepare(
 									"SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC",
 								)
-								.all();
-				return jsonResponse(200, { items: rows.results ?? [] });
+								.all<Record<string, unknown>>(),
+					db
+						.prepare("SELECT syllabus_id, batch_id, is_locked FROM syllabus_batch_access")
+						.all<{ syllabus_id: number; batch_id: number; is_locked: number }>(),
+				]);
+				const unlockedMap = new Map<number, number[]>();
+				const lockedMap = new Map<number, number[]>();
+				for (const ar of accessRes.results ?? []) {
+					if (ar.is_locked === 0) {
+						const arr = unlockedMap.get(ar.syllabus_id) || [];
+						arr.push(ar.batch_id);
+						unlockedMap.set(ar.syllabus_id, arr);
+					} else if (ar.batch_id > 0) {
+						const arr = lockedMap.get(ar.syllabus_id) || [];
+						arr.push(ar.batch_id);
+						lockedMap.set(ar.syllabus_id, arr);
+					}
+				}
+				const enriched = (rows.results ?? []).map((it) => {
+					const sid = Number(it.id);
+					return {
+						...it,
+						unlocked_batches: unlockedMap.get(sid) ?? [],
+						locked_batches: lockedMap.get(sid) ?? [],
+					};
+				});
+				return jsonResponse(200, { items: enriched });
 			}
 
 			if (path === "/api/hadith-of-the-day") {
@@ -2971,6 +3023,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if (dup) {
 					return jsonResponse(409, { error: "Duplicate syllabus item" });
 				}
+				const now = nowBdIso();
 				const ins = await db
 					.prepare(
 						`INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at)
@@ -2988,10 +3041,22 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 						pageRange,
 						isLocked,
 						auth.user.id,
-						nowBdIso(),
+						now,
 					)
 					.run();
-				return jsonResponse(201, { ok: true, id: Number(ins.meta.last_row_id), is_locked: isLocked });
+				const newId = Number(ins.meta.last_row_id);
+				if (isLocked === 0) {
+					const rawBid = data.batch_id;
+					const bidStr = rawBid === undefined || rawBid === null ? "" : asStr(rawBid).toLowerCase();
+					const targetBid = !bidStr || bidStr === "all" ? 0 : parseIntStrict(rawBid, 0, "batch_id");
+					await db
+						.prepare(
+							"INSERT INTO syllabus_batch_access (syllabus_id, batch_id, is_locked, updated_at) VALUES (?, ?, 0, ?)",
+						)
+						.bind(newId, targetBid, now)
+						.run();
+				}
+				return jsonResponse(201, { ok: true, id: newId, is_locked: isLocked });
 			}
 
 			if (path === "/api/admin/syllabus/lock") {
@@ -3000,41 +3065,96 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const isLocked = data.is_locked === 0 || data.is_locked === false ? 0 : 1;
 				const division = asStr(data.division).toLowerCase();
 				const folderName = asStr(data.folder_name);
+				const rawBatchIds = Array.isArray(data.batch_ids) ? data.batch_ids : null;
+				let targetBatchIds: number[];
+				if (rawBatchIds && rawBatchIds.length > 0) {
+					targetBatchIds = rawBatchIds.map((b) => {
+						const bs = asStr(b).toLowerCase();
+						return !bs || bs === "all" ? 0 : parseIntStrict(b, 0, "batch_ids");
+					});
+				} else {
+					const rawBid = data.batch_id;
+					const bidStr = rawBid === undefined || rawBid === null ? "" : asStr(rawBid).toLowerCase();
+					targetBatchIds = [!bidStr || bidStr === "all" ? 0 : parseIntStrict(rawBid, 0, "batch_id")];
+				}
+
+				let targetIds: number[] = [];
 				if (data.id !== undefined && data.id !== null) {
 					const sid = parseIntStrict(data.id, undefined, "syllabus_id");
-					const upd = await db
-						.prepare("UPDATE syllabus_items SET is_locked = ? WHERE id = ?")
-						.bind(isLocked, sid)
-						.run();
-					if ((upd.meta.changes ?? 0) === 0) {
+					const exists = await db.prepare("SELECT id FROM syllabus_items WHERE id = ?").bind(sid).first<{ id: number }>();
+					if (!exists) {
 						return jsonResponse(404, { error: "Syllabus item not found" });
 					}
-					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
-				}
-				if (folderName) {
-					const upd =
+					targetIds = [sid];
+				} else if (folderName) {
+					const rows =
 						division === "general" || division === "alim"
 							? await db
-									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE division = ? AND folder_name = ?")
-									.bind(isLocked, division, folderName)
-									.run()
+									.prepare("SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ?")
+									.bind(division, folderName)
+									.all<{ id: number }>()
 							: await db
-									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE folder_name = ?")
-									.bind(isLocked, folderName)
-									.run();
-					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
-				}
-				if (data.all) {
-					const upd =
+									.prepare("SELECT id FROM syllabus_items WHERE folder_name = ?")
+									.bind(folderName)
+									.all<{ id: number }>();
+					targetIds = (rows.results ?? []).map((r) => r.id);
+				} else if (data.all) {
+					const rows =
 						division === "general" || division === "alim"
 							? await db
-									.prepare("UPDATE syllabus_items SET is_locked = ? WHERE division = ?")
-									.bind(isLocked, division)
-									.run()
-							: await db.prepare("UPDATE syllabus_items SET is_locked = ?").bind(isLocked).run();
-					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: upd.meta.changes ?? 0 });
+									.prepare("SELECT id FROM syllabus_items WHERE division = ?")
+									.bind(division)
+									.all<{ id: number }>()
+							: await db.prepare("SELECT id FROM syllabus_items").all<{ id: number }>();
+					targetIds = (rows.results ?? []).map((r) => r.id);
+				} else {
+					return jsonResponse(400, { error: "Provide id, folder_name, or all=true" });
 				}
-				return jsonResponse(400, { error: "Provide id, folder_name, or all=true" });
+
+				if (targetIds.length === 0) {
+					return jsonResponse(200, { ok: true, is_locked: isLocked, updated: 0 });
+				}
+
+				const now = nowBdIso();
+				const stmts: D1PreparedStatement[] = [];
+				for (const sid of targetIds) {
+					for (const bid of targetBatchIds) {
+						if (isLocked === 1 && bid === 0) {
+							stmts.push(
+								db.prepare("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?").bind(sid),
+							);
+						} else {
+							stmts.push(
+								db
+									.prepare(
+										`INSERT INTO syllabus_batch_access (syllabus_id, batch_id, is_locked, updated_at)
+										 VALUES (?, ?, ?, ?)
+										 ON CONFLICT(syllabus_id, batch_id) DO UPDATE SET is_locked = excluded.is_locked, updated_at = excluded.updated_at`,
+									)
+									.bind(sid, bid, isLocked, now),
+							);
+						}
+					}
+					stmts.push(
+						db
+							.prepare(
+								`UPDATE syllabus_items SET is_locked = CASE
+								   WHEN EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = ? AND a.is_locked = 0) THEN 0
+								   ELSE 1
+								 END WHERE id = ?`,
+							)
+							.bind(sid, sid),
+					);
+				}
+				for (let i = 0; i < stmts.length; i += 50) {
+					await db.batch(stmts.slice(i, i + 50));
+				}
+				return jsonResponse(200, {
+					ok: true,
+					is_locked: isLocked,
+					batch_ids: targetBatchIds,
+					updated: targetIds.length,
+				});
 			}
 
 			if (path === "/api/admin/syllabus/delete-folder") {
@@ -3045,17 +3165,25 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				if (!folderName) {
 					return jsonResponse(400, { error: "folder_name required" });
 				}
-				const del =
+				const rows =
 					division === "general" || division === "alim"
 						? await db
-								.prepare("DELETE FROM syllabus_items WHERE division = ? AND folder_name = ?")
+								.prepare("SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ?")
 								.bind(division, folderName)
-								.run()
+								.all<{ id: number }>()
 						: await db
-								.prepare("DELETE FROM syllabus_items WHERE folder_name = ?")
+								.prepare("SELECT id FROM syllabus_items WHERE folder_name = ?")
 								.bind(folderName)
-								.run();
-				return jsonResponse(200, { ok: true, deleted: del.meta.changes ?? 0 });
+								.all<{ id: number }>();
+				const ids = (rows.results ?? []).map((r) => r.id);
+				for (let i = 0; i < ids.length; i += 40) {
+					const chunk = ids.slice(i, i + 40);
+					await db.batch([
+						...chunk.map((id) => db.prepare("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?").bind(id)),
+						...chunk.map((id) => db.prepare("DELETE FROM syllabus_items WHERE id = ?").bind(id)),
+					]);
+				}
+				return jsonResponse(200, { ok: true, deleted: ids.length });
 			}
 
 			if (path === "/api/admin/quizzes") {
@@ -3544,6 +3672,7 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
 				if (parts.length === 4) {
 					const sid = parseIntStrict(parts[3], undefined, "syllabus_id");
+					await db.prepare("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?").bind(sid).run();
 					const del = await db.prepare("DELETE FROM syllabus_items WHERE id = ?").bind(sid).run();
 					if (del.meta.changes === 0) {
 						return jsonResponse(404, { error: "Syllabus item not found" });
@@ -3635,6 +3764,7 @@ async function handleBackupDownload(db: D1Database, url: URL): Promise<Response>
 		"class_attendance",
 		"attendance_policies",
 		"syllabus_items",
+		"syllabus_batch_access",
 	];
 	const tables: Record<string, unknown[]> = {};
 	for (const tbl of tableNames) {

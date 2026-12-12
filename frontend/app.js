@@ -2809,7 +2809,8 @@
         : `Alim (${alimPartsCount} Parts • ${unlockedAlim.length} Chapters)`;
     }
     if ($("lbl-divisions-title")) $("lbl-divisions-title").textContent = isBn ? "জেনারেল বিভাগ ও আলেম বিভাগ" : "General & Alim Divisions";
-    if ($("lbl-divisions-sub")) $("lbl-divisions-sub").textContent = isBn ? "অ্যাডমিন আনলককৃত ফোল্ডার, পাঠ্যনোট স্লাইড ও পিডিএফ" : "Admin-unlocked folders, slides & PDFs";
+    const myBatchTxt = state.user?.batch_name ? ` (${state.user.batch_name})` : "";
+    if ($("lbl-divisions-sub")) $("lbl-divisions-sub").textContent = isBn ? `আপনার ব্যাচের${myBatchTxt} জন্য অ্যাডমিন আনলককৃত ফোল্ডার, পাঠ্যনোট স্লাইড ও পিডিএফ` : `Admin-unlocked folders, slides & PDFs for your batch${myBatchTxt}`;
     if ($("div-subtab-general")) $("div-subtab-general").classList.toggle("btn-primary", divisionsSubtab === "general");
     if ($("div-subtab-alim")) $("div-subtab-alim").classList.toggle("btn-primary", divisionsSubtab === "alim");
     if ($("div-general-panel")) $("div-general-panel").classList.toggle("hidden", divisionsSubtab !== "general");

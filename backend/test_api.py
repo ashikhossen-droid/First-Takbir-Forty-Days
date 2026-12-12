@@ -891,6 +891,17 @@ def main():
             assert st == 200 and stu_pdf_ok.startswith(b"%PDF-")
             st, _, _ = req(base_url, "/api/admin/syllabus/lock", method="POST", token=a_token, body={"id": gen_sample["id"], "is_locked": 1})
             expect_http_error(403, base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}")
+            # Batch-specific isolation: Batch 1 sees unlocked item, Batch 2 blocked (403)
+            st, _, _ = req(base_url, "/api/admin/syllabus/lock", method="POST", token=a_token, body={"id": gen_sample["id"], "batch_id": batch1_id, "is_locked": 0})
+            assert st == 200
+            st, _, b1_syl = req(base_url, "/api/syllabus", token=s_token_3)
+            assert st == 200 and len(b1_syl["items"]) == 1
+            st, _, b2_syl = req(base_url, "/api/syllabus", token=b2_token)
+            assert st == 200 and len(b2_syl["items"]) == 0
+            st, _, b1_pdf = req(base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}", token=s_token_3)
+            assert st == 200 and b1_pdf.startswith(b"%PDF-")
+            expect_http_error(403, base_url, f"/api/syllabus-pdf?path={urllib.parse.quote(gen_sample['pdf_path'])}", token=b2_token)
+            req(base_url, "/api/admin/syllabus/lock", method="POST", token=a_token, body={"all": True, "batch_id": 0, "is_locked": 1})
 
             # Reset-data clears prayers, quizzes, AND class_attendance
             st, _, att_before_reset = req(base_url, "/api/attendance/today", token=s_token_3)

@@ -259,6 +259,14 @@ const SCHEMA_STATEMENTS = [
 		created_by INTEGER DEFAULT NULL,
 		created_at TEXT NOT NULL DEFAULT ''
 	)`,
+	`CREATE TABLE IF NOT EXISTS syllabus_batch_access (
+		syllabus_id INTEGER NOT NULL,
+		batch_id INTEGER NOT NULL,
+		is_locked INTEGER NOT NULL DEFAULT 1,
+		updated_at TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (syllabus_id, batch_id),
+		FOREIGN KEY (syllabus_id) REFERENCES syllabus_items(id) ON DELETE CASCADE
+	)`,
 ];
 
 const CHECKLIST_ITEMS_SEED: Array<
@@ -650,7 +658,7 @@ async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
 	try {
-		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, sylTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol, sylLockCol] = await Promise.all([
+		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, sylTbl, sylAccTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol, sylLockCol] = await Promise.all([
 			db.prepare("SELECT COUNT(*) AS cnt FROM batches").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM checklist_items").first<{ cnt: number }>(),
@@ -678,6 +686,11 @@ async function runSeed(db: D1Database): Promise<void> {
 					"SELECT name FROM sqlite_master WHERE type='table' AND name='syllabus_items'",
 				)
 				.first<{ name: string }>(),
+			db
+				.prepare(
+					"SELECT name FROM sqlite_master WHERE type='table' AND name='syllabus_batch_access'",
+				)
+				.first<{ name: string }>(),
 			db.prepare("SELECT COUNT(avatar_url) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(approval_status) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(require_approval) AS cnt FROM batches").first<{ cnt: number }>(),
@@ -698,6 +711,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			attTbl?.name &&
 			polTbl?.name &&
 			sylTbl?.name &&
+			sylAccTbl?.name &&
 			avatarCol !== null &&
 			appCol !== null &&
 			reqAppCol !== null &&

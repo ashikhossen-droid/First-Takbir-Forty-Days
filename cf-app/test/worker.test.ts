@@ -1246,6 +1246,24 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		});
 		expect(relockRes.status).toBe(200);
 		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`)).status).toBe(403);
+		// Batch-specific unlock: Batch 1 student sees it, Batch 2 student blocked (403)
+		const b1Unlock = await apiJson("/api/admin/syllabus/lock", {
+			method: "POST",
+			token: aToken,
+			body: { id: firstGen.id, batch_id: batch1Id, is_locked: 0 },
+		});
+		expect(b1Unlock.status).toBe(200);
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`, { token: sToken3 })).status).toBe(200);
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`, { token: b2Token })).status).toBe(403);
+		expect(((await apiJson("/api/syllabus", { token: sToken3 })).data as { items: unknown[] }).items.length).toBe(1);
+		expect(((await apiJson("/api/syllabus", { token: b2Token })).data as { items: unknown[] }).items.length).toBe(0);
+		// Reset lock for all batches
+		await apiJson("/api/admin/syllabus/lock", {
+			method: "POST",
+			token: aToken,
+			body: { all: true, batch_id: 0, is_locked: 1 },
+		});
+		expect((await apiJson(`/api/syllabus-pdf?path=${encodeURIComponent(firstGen.pdf_path)}`, { token: sToken3 })).status).toBe(403);
 		expect((await apiJson("/api/syllabus-pdf?path=nonexistent.pdf", { token: aToken })).status).toBe(404);
 
 		const attBeforeReset = await apiJson("/api/attendance/today", { token: sToken3 });

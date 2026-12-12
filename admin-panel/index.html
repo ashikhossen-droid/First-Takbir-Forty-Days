@@ -572,6 +572,16 @@
           <span class="pill" id="adm-div-summary-pill">লোড হচ্ছে...</span>
         </div>
 
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 12px; background:var(--bg-subtle); border:1px solid var(--border-hairline); border-radius:8px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label for="adm-syl-batch-select" style="font-weight:600; margin:0;">কোন ব্যাচের জন্য নিয়ন্ত্রণ করবেন:</label>
+            <select class="select" id="adm-syl-batch-select" style="width:auto; min-width:210px;">
+              <option value="0">সকল ব্যাচ (All Batches)</option>
+            </select>
+          </div>
+          <small class="brand-subtitle" id="adm-syl-batch-hint">নির্বাচিত ব্যাচের জন্য ফোল্ডার, স্লাইড ও পিডিএফ আলাদাভাবে আনলক/লক করতে পারবেন।</small>
+        </div>
+
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="adm-div-subtab-general">জেনারেল বিভাগ (ফোল্ডার ও PDF)</button>
@@ -703,10 +713,15 @@
             <label for="adm-syl-summary">স্লাইডের সারসংক্ষেপ / নোট (ঐচ্ছিক)</label>
             <textarea class="textarea" id="adm-syl-summary" rows="2" placeholder="গুরুত্বপূর্ণ পয়েন্ট ও দলিল..."></textarea>
           </div>
-          <label style="display:flex; align-items:center; gap:8px; font-weight:500;">
-            <input type="checkbox" id="adm-syl-unlock-now" />
-            সংরক্ষণের সাথে সাথেই স্টুডেন্ট প্যানেলের জন্য আনলক করুন
-          </label>
+          <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center;">
+            <label style="display:flex; align-items:center; gap:8px; font-weight:500;">
+              <input type="checkbox" id="adm-syl-unlock-now" />
+              সংরক্ষণের সাথে সাথেই আনলক করুন:
+            </label>
+            <select class="select" id="adm-syl-batch-id" style="width:auto; min-width:190px;">
+              <option value="0">সকল ব্যাচ (All Batches)</option>
+            </select>
+          </div>
           <button type="submit" class="btn btn-primary" id="btn-adm-syl-save">সিলেবাস আইটেম সংরক্ষণ করুন (D1)</button>
         </form>
       </section>

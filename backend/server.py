@@ -775,14 +775,28 @@ class AppHandler(BaseHTTPRequestHandler):
             if path == "/api/syllabus":
                 division = (qs.get("division", [""])[0] or "").strip().lower()
                 want_all = (qs.get("include_locked", [""])[0] or "").strip() == "1"
-                include_locked = False
-                if want_all:
-                    u = self.get_auth_user(conn)
-                    include_locked = bool(u and u["role"] in ("admin", "scholar"))
+                u = self.get_auth_user(conn)
+                is_staff = bool(u and u["role"] in ("admin", "scholar"))
+                include_locked = want_all and is_staff
                 where_parts = []
                 params = []
                 if not include_locked:
-                    where_parts.append("COALESCE(is_locked, 1) = 0")
+                    user_bid = int(u["batch_id"] or 0) if u else 0
+                    if user_bid > 0:
+                        where_parts.append(
+                            """(
+                                EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = ? AND a.is_locked = 0)
+                                OR (
+                                    EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = 0 AND a.is_locked = 0)
+                                    AND NOT EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = ? AND a.is_locked = 1)
+                                )
+                            )"""
+                        )
+                        params.extend([user_bid, user_bid])
+                    else:
+                        where_parts.append(
+                            "EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = syllabus_items.id AND a.batch_id = 0 AND a.is_locked = 0)"
+                        )
                 if division in ("general", "alim"):
                     where_parts.append("division = ?")
                     params.append(division)
@@ -808,19 +822,55 @@ class AppHandler(BaseHTTPRequestHandler):
                     rows = conn.execute(
                         "SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC"
                     ).fetchall()
-                self.send_json(200, {"items": [dict(r) for r in rows]})
+                acc_rows = conn.execute("SELECT syllabus_id, batch_id, is_locked FROM syllabus_batch_access").fetchall()
+                un_map = {}
+                lk_map = {}
+                for ar in acc_rows:
+                    if ar["is_locked"] == 0:
+                        un_map.setdefault(ar["syllabus_id"], []).append(ar["batch_id"])
+                    elif ar["batch_id"] > 0:
+                        lk_map.setdefault(ar["syllabus_id"], []).append(ar["batch_id"])
+                out_items = []
+                for r in rows:
+                    d = dict(r)
+                    d["unlocked_batches"] = un_map.get(d["id"], [])
+                    d["locked_batches"] = lk_map.get(d["id"], [])
+                    out_items.append(d)
+                self.send_json(200, {"items": out_items})
                 return
 
             if path == "/api/syllabus-pdf":
                 rel_p = (qs.get("path", [""])[0] or "").strip()
-                syl_row = conn.execute(
-                    "SELECT is_locked FROM syllabus_items WHERE pdf_path = ? ORDER BY is_locked ASC LIMIT 1",
-                    (rel_p,),
-                ).fetchone()
-                if not syl_row or syl_row["is_locked"] != 0:
-                    u = self.get_auth_user(conn)
-                    if not u or u["role"] not in ("admin", "scholar"):
-                        self.send_json(403, {"error": "Locked by admin", "error_bn": "এই পাঠটি বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।"})
+                u = self.get_auth_user(conn)
+                is_staff = bool(u and u["role"] in ("admin", "scholar"))
+                if not is_staff:
+                    user_bid = int(u["batch_id"] or 0) if u else 0
+                    if user_bid > 0:
+                        unlocked_row = conn.execute(
+                            """
+                            SELECT s.id FROM syllabus_items s
+                            WHERE s.pdf_path = ? AND (
+                                EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = ? AND a.is_locked = 0)
+                                OR (
+                                    EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = 0 AND a.is_locked = 0)
+                                    AND NOT EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = ? AND a.is_locked = 1)
+                                )
+                            ) LIMIT 1
+                            """,
+                            (rel_p, user_bid, user_bid),
+                        ).fetchone()
+                    else:
+                        unlocked_row = conn.execute(
+                            """
+                            SELECT s.id FROM syllabus_items s
+                            WHERE s.pdf_path = ?
+                              AND EXISTS (SELECT 1 FROM syllabus_batch_access a WHERE a.syllabus_id = s.id AND a.batch_id = 0 AND a.is_locked = 0)
+                            LIMIT 1
+                            """,
+                            (rel_p,),
+                        ).fetchone()
+                    if not unlocked_row:
+                        self.send_json(403, {"error": "Locked by admin", "error_bn": "এই পাঠটি আপনার ব্যাচের জন্য বর্তমানে লক করা আছে। অ্যাডমিন আনলক করলে পড়তে পারবেন।"})
                         return
                 base_dir = Path("/home/don01/Genarel Pdf 4212").resolve()
                 if not rel_p or not base_dir.is_dir():
@@ -2642,15 +2692,25 @@ class AppHandler(BaseHTTPRequestHandler):
                 if dup:
                     self.send_json(409, {"error": "Duplicate syllabus item"})
                     return
+                now_s = now_bd_iso()
                 cur = conn.execute(
                     """
                     INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, admin["id"], now_bd_iso()),
+                    (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, admin["id"], now_s),
                 )
+                new_sid = cur.lastrowid
+                if is_locked == 0:
+                    raw_bid = data.get("batch_id")
+                    bid_str = "" if raw_bid is None else as_str(raw_bid).lower()
+                    target_bid = 0 if (not bid_str or bid_str == "all") else parse_int(raw_bid, default=0, field_name="batch_id")
+                    conn.execute(
+                        "INSERT INTO syllabus_batch_access (syllabus_id, batch_id, is_locked, updated_at) VALUES (?, ?, 0, ?)",
+                        (new_sid, target_bid, now_s),
+                    )
                 conn.commit()
-                self.send_json(201, {"ok": True, "id": cur.lastrowid, "is_locked": is_locked})
+                self.send_json(201, {"ok": True, "id": new_sid, "is_locked": is_locked})
                 return
 
             if path == "/api/admin/syllabus/lock":
@@ -2660,41 +2720,66 @@ class AppHandler(BaseHTTPRequestHandler):
                 is_locked = 0 if data.get("is_locked") in (0, False) else 1
                 division = (data.get("division") or "").strip().lower()
                 folder_name = (data.get("folder_name") or "").strip()
+                raw_bids = data.get("batch_ids")
+                if isinstance(raw_bids, list) and raw_bids:
+                    target_bids = [
+                        0 if (b is None or as_str(b).lower() in ("", "all")) else parse_int(b, default=0, field_name="batch_ids")
+                        for b in raw_bids
+                    ]
+                else:
+                    raw_bid = data.get("batch_id")
+                    bid_str = "" if raw_bid is None else as_str(raw_bid).lower()
+                    target_bids = [0 if (not bid_str or bid_str == "all") else parse_int(raw_bid, default=0, field_name="batch_id")]
+
                 if data.get("id") is not None:
                     sid = parse_int(data.get("id"), field_name="syllabus_id")
-                    cur = conn.execute("UPDATE syllabus_items SET is_locked = ? WHERE id = ?", (is_locked, sid))
-                    if cur.rowcount == 0:
+                    if not conn.execute("SELECT id FROM syllabus_items WHERE id = ?", (sid,)).fetchone():
                         self.send_json(404, {"error": "Syllabus item not found"})
                         return
-                    conn.commit()
-                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
-                    return
-                if folder_name:
+                    target_ids = [sid]
+                elif folder_name:
                     if division in ("general", "alim"):
-                        cur = conn.execute(
-                            "UPDATE syllabus_items SET is_locked = ? WHERE division = ? AND folder_name = ?",
-                            (is_locked, division, folder_name),
-                        )
+                        rows = conn.execute(
+                            "SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ?",
+                            (division, folder_name),
+                        ).fetchall()
                     else:
-                        cur = conn.execute(
-                            "UPDATE syllabus_items SET is_locked = ? WHERE folder_name = ?",
-                            (is_locked, folder_name),
-                        )
-                    conn.commit()
-                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
-                    return
-                if data.get("all"):
+                        rows = conn.execute(
+                            "SELECT id FROM syllabus_items WHERE folder_name = ?",
+                            (folder_name,),
+                        ).fetchall()
+                    target_ids = [r["id"] for r in rows]
+                elif data.get("all"):
                     if division in ("general", "alim"):
-                        cur = conn.execute(
-                            "UPDATE syllabus_items SET is_locked = ? WHERE division = ?",
-                            (is_locked, division),
-                        )
+                        rows = conn.execute("SELECT id FROM syllabus_items WHERE division = ?", (division,)).fetchall()
                     else:
-                        cur = conn.execute("UPDATE syllabus_items SET is_locked = ?", (is_locked,))
-                    conn.commit()
-                    self.send_json(200, {"ok": True, "is_locked": is_locked, "updated": cur.rowcount})
+                        rows = conn.execute("SELECT id FROM syllabus_items").fetchall()
+                    target_ids = [r["id"] for r in rows]
+                else:
+                    self.send_json(400, {"error": "Provide id, folder_name, or all=true"})
                     return
-                self.send_json(400, {"error": "Provide id, folder_name, or all=true"})
+
+                now_s = now_bd_iso()
+                for sid in target_ids:
+                    for bid in target_bids:
+                        if is_locked == 1 and bid == 0:
+                            conn.execute("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?", (sid,))
+                        else:
+                            conn.execute(
+                                """
+                                INSERT INTO syllabus_batch_access (syllabus_id, batch_id, is_locked, updated_at)
+                                VALUES (?, ?, ?, ?)
+                                ON CONFLICT(syllabus_id, batch_id) DO UPDATE SET is_locked = excluded.is_locked, updated_at = excluded.updated_at
+                                """,
+                                (sid, bid, is_locked, now_s),
+                            )
+                    has_un = conn.execute(
+                        "SELECT 1 FROM syllabus_batch_access WHERE syllabus_id = ? AND is_locked = 0 LIMIT 1",
+                        (sid,),
+                    ).fetchone()
+                    conn.execute("UPDATE syllabus_items SET is_locked = ? WHERE id = ?", (0 if has_un else 1, sid))
+                conn.commit()
+                self.send_json(200, {"ok": True, "is_locked": is_locked, "batch_ids": target_bids, "updated": len(target_ids)})
                 return
 
             if path == "/api/admin/syllabus/delete-folder":
@@ -2707,14 +2792,18 @@ class AppHandler(BaseHTTPRequestHandler):
                     self.send_json(400, {"error": "folder_name required"})
                     return
                 if division in ("general", "alim"):
-                    cur = conn.execute(
-                        "DELETE FROM syllabus_items WHERE division = ? AND folder_name = ?",
+                    rows = conn.execute(
+                        "SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ?",
                         (division, folder_name),
-                    )
+                    ).fetchall()
                 else:
-                    cur = conn.execute("DELETE FROM syllabus_items WHERE folder_name = ?", (folder_name,))
+                    rows = conn.execute("SELECT id FROM syllabus_items WHERE folder_name = ?", (folder_name,)).fetchall()
+                ids = [r["id"] for r in rows]
+                for sid in ids:
+                    conn.execute("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?", (sid,))
+                    conn.execute("DELETE FROM syllabus_items WHERE id = ?", (sid,))
                 conn.commit()
-                self.send_json(200, {"ok": True, "deleted": cur.rowcount})
+                self.send_json(200, {"ok": True, "deleted": len(ids)})
                 return
 
             if path == "/api/admin/quizzes":
@@ -3116,6 +3205,7 @@ class AppHandler(BaseHTTPRequestHandler):
                 parts = path.strip("/").split("/")
                 if len(parts) == 4:
                     sid = parse_int(parts[3], field_name="syllabus_id")
+                    conn.execute("DELETE FROM syllabus_batch_access WHERE syllabus_id = ?", (sid,))
                     cur = conn.execute("DELETE FROM syllabus_items WHERE id = ?", (sid,))
                     if cur.rowcount == 0:
                         self.send_json(404, {"error": "Syllabus item not found"})
