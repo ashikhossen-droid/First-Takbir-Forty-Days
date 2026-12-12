@@ -771,6 +771,39 @@ class AppHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"duas": [dict(d) for d in duas]})
                 return
 
+            if path == "/api/syllabus":
+                division = (qs.get("division", [""])[0] or "").strip().lower()
+                if division:
+                    rows = conn.execute(
+                        "SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
+                        (division,),
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC"
+                    ).fetchall()
+                self.send_json(200, {"items": [dict(r) for r in rows]})
+                return
+
+            if path == "/api/syllabus-pdf":
+                rel_p = (qs.get("path", [""])[0] or "").strip()
+                base_dir = Path("/home/don01/Genarel Pdf 4212").resolve()
+                if not rel_p or not base_dir.is_dir():
+                    self.send_json(404, {"error": "PDF not found"})
+                    return
+                target = (base_dir / rel_p).resolve()
+                if not str(target).startswith(str(base_dir) + os.sep) or not target.is_file() or target.suffix.lower() != ".pdf":
+                    self.send_json(404, {"error": "PDF not found"})
+                    return
+                data_bytes = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/pdf")
+                self.send_header("Content-Length", str(len(data_bytes)))
+                self.send_header("Content-Disposition", f'inline; filename="{target.name}"')
+                self.end_headers()
+                self.wfile.write(data_bytes)
+                return
+
             if path == "/api/hadith-of-the-day":
                 hadiths = conn.execute("SELECT * FROM hadiths ORDER BY id ASC").fetchall()
                 if not hadiths:
@@ -2541,6 +2574,43 @@ class AppHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"id": cur.lastrowid})
                 return
 
+            if path == "/api/admin/syllabus":
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                division = (data.get("division") or "general").strip().lower()
+                if division not in ("general", "alim"):
+                    self.send_json(400, {"error": "Division must be general or alim"})
+                    return
+                folder_serial = parse_int(data.get("folder_serial", 0), field_name="folder_serial")
+                folder_name = (data.get("folder_name") or "").strip()
+                part_no = parse_int(data.get("part_no", 1), field_name="part_no")
+                title_bn = (data.get("title_bn") or "").strip()
+                title_en = (data.get("title_en") or title_bn).strip()
+                summary_bn = (data.get("summary_bn") or "").strip()
+                pdf_path = (data.get("pdf_path") or "").strip()
+                page_range = (data.get("page_range") or "").strip()
+                if not folder_name or not title_bn:
+                    self.send_json(400, {"error": "Folder name and title required"})
+                    return
+                dup = conn.execute(
+                    "SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ? AND title_bn = ?",
+                    (division, folder_name, title_bn),
+                ).fetchone()
+                if dup:
+                    self.send_json(409, {"error": "Duplicate syllabus item"})
+                    return
+                cur = conn.execute(
+                    """
+                    INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, admin["id"], now_bd_iso()),
+                )
+                conn.commit()
+                self.send_json(201, {"ok": True, "id": cur.lastrowid})
+                return
+
             if path == "/api/admin/quizzes":
                 admin = self.require_strict_admin(conn)
                 if not admin:
@@ -2928,6 +2998,21 @@ class AppHandler(BaseHTTPRequestHandler):
                     cur = conn.execute("DELETE FROM notices WHERE id = ?", (nid,))
                     if cur.rowcount == 0:
                         self.send_json(404, {"error": "Notice not found"})
+                        return
+                    conn.commit()
+                    self.send_json(200, {"ok": True})
+                    return
+
+            if path.startswith("/api/admin/syllabus/"):
+                admin = self.require_strict_admin(conn)
+                if not admin:
+                    return
+                parts = path.strip("/").split("/")
+                if len(parts) == 4:
+                    sid = parse_int(parts[3], field_name="syllabus_id")
+                    cur = conn.execute("DELETE FROM syllabus_items WHERE id = ?", (sid,))
+                    if cur.rowcount == 0:
+                        self.send_json(404, {"error": "Syllabus item not found"})
                         return
                     conn.commit()
                     self.send_json(200, {"ok": True})

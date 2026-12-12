@@ -388,11 +388,13 @@
     $("tab-btn-takbir").textContent = t("tabTakbir");
     $("tab-btn-checklist").textContent = t("tabChecklist");
     if ($("tab-btn-quran")) $("tab-btn-quran").textContent = t("tabQuran");
+    if ($("tab-btn-divisions")) $("tab-btn-divisions").textContent = state.lang === "bn" ? "জেনারেল ও আলেম" : "General & Alim";
     $("tab-btn-library").textContent = t("tabLibrary");
     $("tab-btn-community").textContent = t("tabCommunity");
     if ($("mnav-takbir")) $("mnav-takbir").textContent = t("mnavTakbir");
     if ($("mnav-checklist")) $("mnav-checklist").textContent = t("mnavChecklist");
     if ($("mnav-quran")) $("mnav-quran").textContent = t("mnavQuran");
+    if ($("mnav-divisions")) $("mnav-divisions").textContent = state.lang === "bn" ? "জেনারেল/আলেম" : "Gen/Alim";
     if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
     if ($("mnav-community")) $("mnav-community").textContent = t("mnavCommunity");
 
@@ -2746,7 +2748,7 @@
   }
 
   function switchTab(tabName) {
-    ["takbir", "checklist", "quran", "library", "community"].forEach((name) => {
+    ["takbir", "checklist", "quran", "divisions", "library", "community"].forEach((name) => {
       const panel = $(`panel-${name}`);
       if (panel) panel.classList.toggle("hidden", name !== tabName);
       document.querySelectorAll(`[data-tab="${name}"]`).forEach((b) => {
@@ -2757,9 +2759,183 @@
         }
       });
     });
+    if (tabName === "divisions") {
+      renderDivisionsTab(true);
+    }
     if (tabName === "library" || tabName === "community") {
       refreshLibraryData(false);
     }
+  }
+
+  let divisionsSubtab = "general";
+  let alimPartFilter = "all";
+  let alimReaderChapter = null;
+  let alimReaderSlideIdx = 0;
+  let syllabusCustomItems = [];
+
+  async function renderDivisionsTab(fetchRemote = false) {
+    if (fetchRemote) {
+      try {
+        const res = await api("/api/syllabus");
+        syllabusCustomItems = res.items || [];
+      } catch (e) {}
+    }
+    const isBn = state.lang === "bn";
+    if ($("lbl-divisions-title")) $("lbl-divisions-title").textContent = isBn ? "জেনারেল বিভাগ ও আলেম বিভাগ" : "General & Alim Divisions";
+    if ($("lbl-divisions-sub")) $("lbl-divisions-sub").textContent = isBn ? "ডুপ্লিকেটমুক্ত সিরিয়াল ও পার্ট-ভিত্তিক সিলেবাস ও স্লাইড" : "Deduplicated serial & part-wise syllabus & slides";
+    if ($("div-subtab-general")) $("div-subtab-general").classList.toggle("btn-primary", divisionsSubtab === "general");
+    if ($("div-subtab-alim")) $("div-subtab-alim").classList.toggle("btn-primary", divisionsSubtab === "alim");
+    if ($("div-general-panel")) $("div-general-panel").classList.toggle("hidden", divisionsSubtab !== "general");
+    if ($("div-alim-panel")) $("div-alim-panel").classList.toggle("hidden", divisionsSubtab !== "alim");
+    renderGeneralSyllabus();
+    renderAlimSyllabus();
+  }
+
+  function renderGeneralSyllabus() {
+    const listEl = $("div-general-list");
+    const customEl = $("div-general-custom-list");
+    if (!listEl) return;
+    const isBn = state.lang === "bn";
+    const q = ($("div-general-search")?.value || "").trim().toLowerCase();
+
+    if (customEl) {
+      const customGen = syllabusCustomItems.filter((it) => it.division === "general" && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      customEl.innerHTML = customGen.map((it) => `
+        <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-primary);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong>${esc(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${esc(it.title_bn)}</strong>
+            <span class="pill">${esc(it.page_range || "D1")}</span>
+          </div>
+          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${esc(it.summary_bn)}</p>` : ""}
+        </article>
+      `).join("");
+    }
+
+    const folders = Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [];
+    const filtered = folders.map((fld) => {
+      const folderMatch = !q || fld.folder.toLowerCase().includes(q);
+      const pdfs = folderMatch ? fld.pdfs : fld.pdfs.filter((p) => `${p.name} ${p.filename}`.toLowerCase().includes(q));
+      return { ...fld, pdfs };
+    }).filter((fld) => fld.pdfs.length > 0);
+
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<p class="brand-subtitle">${isBn ? "কোনো ফোল্ডার বা পিডিএফ পাওয়া যায়নি।" : "No folders or PDFs found."}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered.map((fld) => `
+      <details class="card card-sm stack-sm" ${q ? "open" : ""}>
+        <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <span>${esc(fld.folder)}</span>
+          <span class="pill">${fld.pdfs.length} ${isBn ? "টি পিডিএফ" : "PDFs"}</span>
+        </summary>
+        <div class="stack-sm" style="margin-top:10px;">
+          ${fld.pdfs.map((pdf) => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
+              <div style="flex:1; min-width:200px;">
+                <span class="pill" style="margin-right:6px;">Part ${pdf.part}</span>
+                <strong>${esc(pdf.name)}</strong>
+                <span class="brand-subtitle" style="margin-left:6px;">(${pdf.size_mb} MB)</span>
+              </div>
+              <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}" target="_blank" rel="noopener">${isBn ? "পিডিএফ দেখুন" : "Open PDF"}</a>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    `).join("");
+  }
+
+  function renderAlimSyllabus() {
+    const listEl = $("div-alim-list");
+    const customEl = $("div-alim-custom-list");
+    if (!listEl) return;
+    const isBn = state.lang === "bn";
+    const q = ($("div-alim-search")?.value || "").trim().toLowerCase();
+
+    if (customEl) {
+      const customAlim = syllabusCustomItems.filter((it) => it.division === "alim" && (!q || `${it.folder_name} ${it.title_bn} ${it.summary_bn}`.toLowerCase().includes(q)));
+      customEl.innerHTML = customAlim.map((it) => `
+        <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-gold);">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <strong>${esc(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${esc(it.title_bn)}</strong>
+            <span class="pill">${esc(it.page_range || "D1")}</span>
+          </div>
+          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${esc(it.summary_bn)}</p>` : ""}
+        </article>
+      `).join("");
+    }
+
+    const parts = Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : [];
+    const visibleParts = parts
+      .filter((pt) => alimPartFilter === "all" || String(pt.partNo) === String(alimPartFilter))
+      .map((pt) => {
+        const chapters = pt.chapters.filter((ch) => {
+          if (!q) return true;
+          const hay = `${pt.partTitleBn} ${ch.titleBn} ${ch.titleEn} ${ch.slides.map((s) => `${s.slideTitle} ${s.points.join(" ")}`).join(" ")}`.toLowerCase();
+          return hay.includes(q);
+        });
+        return { ...pt, chapters };
+      })
+      .filter((pt) => pt.chapters.length > 0);
+
+    if (visibleParts.length === 0) {
+      listEl.innerHTML = `<p class="brand-subtitle">${isBn ? "কোনো পর্ব বা অধ্যায় পাওয়া যায়নি।" : "No Alim parts or chapters found."}</p>`;
+      return;
+    }
+
+    listEl.innerHTML = visibleParts.map((pt) => `
+      <section class="card card-sm stack-sm">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0; font-size:1.05rem;">${esc(isBn ? pt.partTitleBn : pt.partTitleEn)}</h3>
+          <span class="pill">${isBn ? "পৃষ্ঠা" : "Pages"} ${esc(pt.pageRange)} • ${pt.chapters.length} ${isBn ? "টি অধ্যায়" : "Chapters"}</span>
+        </div>
+        <div class="grid-2">
+          ${pt.chapters.map((ch) => `
+            <article class="card card-sm stack-sm" style="border:1px solid var(--border-hairline);">
+              <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+                <strong>${ch.serial}. ${esc(isBn ? ch.titleBn : ch.titleEn)}</strong>
+                <span class="pill">${isBn ? "পৃষ্ঠা" : "p."} ${esc(ch.pageRange)}</span>
+              </div>
+              <p class="brand-subtitle" style="margin:0;">${ch.slides.length} ${isBn ? "টি স্লাইড" : "Slides"} — ${esc(ch.slides[0]?.slideTitle || "")}</p>
+              <button type="button" class="btn btn-primary btn-sm" data-open-alim-ch="${esc(ch.id)}">${isBn ? "স্লাইড পড়ুন" : "Open Slides"}</button>
+            </article>
+          `).join("")}
+        </div>
+      </section>
+    `).join("");
+
+    listEl.querySelectorAll("[data-open-alim-ch]").forEach((btn) => {
+      btn.addEventListener("click", () => openAlimSlideDeck(btn.dataset.openAlimCh, 0));
+    });
+  }
+
+  function openAlimSlideDeck(chapterId, slideIdx = 0) {
+    const parts = Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : [];
+    let foundPart = null;
+    let foundChapter = null;
+    for (const pt of parts) {
+      const ch = pt.chapters.find((c) => c.id === chapterId);
+      if (ch) {
+        foundPart = pt;
+        foundChapter = ch;
+        break;
+      }
+    }
+    if (!foundChapter) return;
+    alimReaderChapter = foundChapter;
+    alimReaderSlideIdx = Math.max(0, Math.min(slideIdx, foundChapter.slides.length - 1));
+    const slide = foundChapter.slides[alimReaderSlideIdx];
+    const isBn = state.lang === "bn";
+    $("div-alim-slide-reader").classList.remove("hidden");
+    $("alim-reader-part-badge").textContent = isBn ? foundPart.partTitleBn : foundPart.partTitleEn;
+    $("alim-reader-chapter-title").textContent = `${foundChapter.serial}. ${isBn ? foundChapter.titleBn : foundChapter.titleEn} (${isBn ? "পৃষ্ঠা" : "p."} ${foundChapter.pageRange})`;
+    $("alim-reader-slide-title").textContent = slide.slideTitle;
+    $("alim-reader-slide-counter").textContent = `${isBn ? "স্লাইড" : "Slide"} ${alimReaderSlideIdx + 1} / ${foundChapter.slides.length}`;
+    $("alim-reader-points").innerHTML = slide.points.map((pt) => `<li>${esc(pt)}</li>`).join("");
+    $("alim-reader-ref").textContent = slide.ref ? `${isBn ? "সূত্র:" : "Ref:"} ${slide.ref}` : "";
+    $("alim-reader-prev").disabled = alimReaderSlideIdx <= 0;
+    $("alim-reader-next").disabled = alimReaderSlideIdx >= foundChapter.slides.length - 1;
+    $("div-alim-slide-reader").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function bindEvents() {
@@ -3187,6 +3363,55 @@
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+
+    if ($("div-subtab-general")) {
+      $("div-subtab-general").addEventListener("click", () => {
+        divisionsSubtab = "general";
+        renderDivisionsTab(false);
+      });
+    }
+    if ($("div-subtab-alim")) {
+      $("div-subtab-alim").addEventListener("click", () => {
+        divisionsSubtab = "alim";
+        renderDivisionsTab(false);
+      });
+    }
+    if ($("div-general-search")) {
+      $("div-general-search").addEventListener("input", () => renderGeneralSyllabus());
+    }
+    if ($("div-general-expand-all")) {
+      $("div-general-expand-all").addEventListener("click", () => {
+        document.querySelectorAll("#div-general-list details").forEach((d) => { d.open = true; });
+      });
+    }
+    if ($("div-general-collapse-all")) {
+      $("div-general-collapse-all").addEventListener("click", () => {
+        document.querySelectorAll("#div-general-list details").forEach((d) => { d.open = false; });
+      });
+    }
+    if ($("div-alim-search")) {
+      $("div-alim-search").addEventListener("input", () => renderAlimSyllabus());
+    }
+    document.querySelectorAll("[data-alim-part]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        alimPartFilter = btn.dataset.alimPart || "all";
+        document.querySelectorAll("[data-alim-part]").forEach((b) => b.classList.toggle("btn-primary", b === btn));
+        renderAlimSyllabus();
+      });
+    });
+    if ($("alim-reader-close")) {
+      $("alim-reader-close").addEventListener("click", () => $("div-alim-slide-reader").classList.add("hidden"));
+    }
+    if ($("alim-reader-prev")) {
+      $("alim-reader-prev").addEventListener("click", () => {
+        if (alimReaderChapter && alimReaderSlideIdx > 0) openAlimSlideDeck(alimReaderChapter.id, alimReaderSlideIdx - 1);
+      });
+    }
+    if ($("alim-reader-next")) {
+      $("alim-reader-next").addEventListener("click", () => {
+        if (alimReaderChapter && alimReaderSlideIdx < alimReaderChapter.slides.length - 1) openAlimSlideDeck(alimReaderChapter.id, alimReaderSlideIdx + 1);
+      });
+    }
 
     $("btn-mode-slide").addEventListener("click", () => {
       state.checklistViewMode = "slide";

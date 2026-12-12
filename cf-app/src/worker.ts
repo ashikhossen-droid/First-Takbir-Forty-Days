@@ -786,6 +786,23 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(200, { duas: rows.results ?? [] });
 			}
 
+			if (path === "/api/syllabus") {
+				const division = asStr(url.searchParams.get("division")).toLowerCase();
+				const rows = division
+					? await db
+							.prepare(
+								"SELECT * FROM syllabus_items WHERE division = ? ORDER BY folder_serial ASC, part_no ASC, id ASC",
+							)
+							.bind(division)
+							.all()
+					: await db
+							.prepare(
+								"SELECT * FROM syllabus_items ORDER BY division ASC, folder_serial ASC, part_no ASC, id ASC",
+							)
+							.all();
+				return jsonResponse(200, { items: rows.results ?? [] });
+			}
+
 			if (path === "/api/hadith-of-the-day") {
 				const rows = await db.prepare("SELECT * FROM hadiths ORDER BY id ASC").all();
 				const hadiths = rows.results ?? [];
@@ -2803,6 +2820,55 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(201, { id: ins.meta.last_row_id });
 			}
 
+			if (path === "/api/admin/syllabus") {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const division = asStr(data.division || "general").toLowerCase();
+				if (division !== "general" && division !== "alim") {
+					return jsonResponse(400, { error: "Division must be general or alim" });
+				}
+				const folderSerial = parseIntStrict(data.folder_serial ?? 0, 0, "folder_serial");
+				const folderName = asStr(data.folder_name);
+				const partNo = parseIntStrict(data.part_no ?? 1, 1, "part_no");
+				const titleBn = asStr(data.title_bn);
+				const titleEn = asStr(data.title_en) || titleBn;
+				const summaryBn = asStr(data.summary_bn);
+				const pdfPath = asStr(data.pdf_path);
+				const pageRange = asStr(data.page_range);
+				if (!folderName || !titleBn) {
+					return jsonResponse(400, { error: "Folder name and title required" });
+				}
+				const dup = await db
+					.prepare(
+						"SELECT id FROM syllabus_items WHERE division = ? AND folder_name = ? AND title_bn = ?",
+					)
+					.bind(division, folderName, titleBn)
+					.first();
+				if (dup) {
+					return jsonResponse(409, { error: "Duplicate syllabus item" });
+				}
+				const ins = await db
+					.prepare(
+						`INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, created_by, created_at)
+						VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					)
+					.bind(
+						division,
+						folderSerial,
+						folderName,
+						partNo,
+						titleBn,
+						titleEn,
+						summaryBn,
+						pdfPath,
+						pageRange,
+						auth.user.id,
+						nowBdIso(),
+					)
+					.run();
+				return jsonResponse(201, { ok: true, id: Number(ins.meta.last_row_id) });
+			}
+
 			if (path === "/api/admin/quizzes") {
 				const auth = await requireStrictAdmin(request, url, db);
 				if ("error" in auth) return auth.error;
@@ -3278,6 +3344,20 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 					const del = await db.prepare("DELETE FROM notices WHERE id = ?").bind(nid).run();
 					if (del.meta.changes === 0) {
 						return jsonResponse(404, { error: "Notice not found" });
+					}
+					return jsonResponse(200, { ok: true });
+				}
+			}
+
+			if (path.startsWith("/api/admin/syllabus/")) {
+				const auth = await requireStrictAdmin(request, url, db);
+				if ("error" in auth) return auth.error;
+				const parts = path.replace(/^\/+|\/+$/g, "").split("/");
+				if (parts.length === 4) {
+					const sid = parseIntStrict(parts[3], undefined, "syllabus_id");
+					const del = await db.prepare("DELETE FROM syllabus_items WHERE id = ?").bind(sid).run();
+					if (del.meta.changes === 0) {
+						return jsonResponse(404, { error: "Syllabus item not found" });
 					}
 					return jsonResponse(200, { ok: true });
 				}

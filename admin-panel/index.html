@@ -111,6 +111,7 @@
       <button type="button" class="nav-tab active" data-atab="overview" id="atab-overview" role="tab" aria-selected="true">ড্যাশবোর্ড ও ব্যাচসমূহ</button>
       <button type="button" class="nav-tab" data-atab="students" id="atab-students" role="tab" aria-selected="false">শিক্ষার্থী ও চেকলিস্ট</button>
       <button type="button" class="nav-tab" data-atab="resources" id="atab-resources" role="tab" aria-selected="false">পিডিএফ, হাদিস ও কুইজ</button>
+      <button type="button" class="nav-tab" data-atab="divisions" id="atab-divisions" role="tab" aria-selected="false">জেনারেল ও আলেম</button>
       <button type="button" class="nav-tab" data-atab="qa" id="atab-qa" role="tab" aria-selected="false">প্রশ্নোত্তর (স্কলার) ও নোটিশ</button>
     </nav>
 
@@ -560,6 +561,60 @@
       </section>
     </section>
 
+    <!-- TAB 3.5: General & Alim Divisions Management -->
+    <section id="apanel-divisions" class="stack-lg hidden">
+      <section class="card stack-md">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <h2 style="margin:0; font-size:1.1rem;" id="lbl-adm-div-title">জেনারেল বিভাগ ও আলেম বিভাগ ব্যবস্থাপনা</h2>
+          <span class="pill" id="adm-div-summary-pill">জেনারেল: ১৯ ফোল্ডার (১৫৫ PDF) • আলেম: ৪ পর্ব (২৭ অধ্যায়)</span>
+        </div>
+        <form id="adm-syllabus-form" class="stack-md">
+          <div class="grid-3">
+            <div class="field">
+              <label for="adm-syl-division">বিভাগ</label>
+              <select class="select" id="adm-syl-division">
+                <option value="general">জেনারেল বিভাগ (General)</option>
+                <option value="alim">আলেম বিভাগ (Alim)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="adm-syl-folder">ফোল্ডার / পর্বের নাম</label>
+              <input class="input" id="adm-syl-folder" type="text" required placeholder="যেমন: 01. কিতাবুল ইলম / প্রথম পর্ব: দাওয়াহ" />
+            </div>
+            <div class="field">
+              <label for="adm-syl-part">পার্ট নম্বর</label>
+              <input class="input" id="adm-syl-part" type="number" min="1" value="1" required />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="adm-syl-title">স্লাইড / পিডিএফ শিরোনাম</label>
+              <input class="input" id="adm-syl-title" type="text" required placeholder="যেমন: পার্ট ১ — দাওয়াহর সংজ্ঞা ও গুরুত্ব" />
+            </div>
+            <div class="field">
+              <label for="adm-syl-pages">পৃষ্ঠা / পিডিএফ পাথ (ঐচ্ছিক)</label>
+              <input class="input" id="adm-syl-pages" type="text" placeholder="যেমন: পৃষ্ঠা ৩–৮ বা 01. কিতাবুল ইলম/..." />
+            </div>
+          </div>
+          <div class="field">
+            <label for="adm-syl-summary">স্লাইডের সারসংক্ষেপ / নোট (ঐচ্ছিক)</label>
+            <textarea class="textarea" id="adm-syl-summary" rows="2" placeholder="গুরুত্বপূর্ণ পয়েন্ট ও দলিল..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" id="btn-adm-syl-save">সিলেবাস আইটেম সংরক্ষণ করুন (D1)</button>
+        </form>
+      </section>
+
+      <section class="card stack-md">
+        <h3 style="margin:0; font-size:1rem;">ডাটাবেজ (D1) যুক্ত সিলেবাস আইটেমসমূহ</h3>
+        <div id="adm-syl-custom-list" class="stack-sm"></div>
+      </section>
+
+      <section class="card stack-md">
+        <h3 style="margin:0; font-size:1rem;">জেনারেল বিভাগ (১৯ ফোল্ডার, ১৫৫ ইউনিক PDF) ও আলেম বিভাগ (৪ পর্ব, ২৭ অধ্যায়)</h3>
+        <div id="adm-syl-catalog-preview" class="stack-sm"></div>
+      </section>
+    </section>
+
     <!-- TAB 4: Q&A Scholar Panel & Notice Board -->
     <section id="apanel-qa" class="stack-lg hidden">
       <div class="grid-2">
@@ -649,6 +704,7 @@
   <div class="toast hidden" id="admin-toast" role="status"></div>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script src="quiz-bank.js"></script>
+  <script src="/syllabus-data.js"></script>
   <script src="admin.js"></script>
 </body>
 </html>

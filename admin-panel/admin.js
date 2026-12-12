@@ -220,6 +220,7 @@
     $("atab-overview").textContent = bn ? "ড্যাশবোর্ড ও ব্যাচসমূহ" : "Dashboard & Batches";
     $("atab-students").textContent = bn ? "শিক্ষার্থী ও চেকলিস্ট" : "Students & Checklists";
     $("atab-resources").textContent = bn ? "পিডিএফ, হাদিস ও কুইজ" : "PDFs, Hadith & Quizzes";
+    if ($("atab-divisions")) $("atab-divisions").textContent = bn ? "জেনারেল ও আলেম" : "General & Alim";
     $("atab-qa").textContent = bn ? "প্রশ্নোত্তর (স্কলার) ও নোটিশ" : "Q&A (Scholar) & Notices";
 
     $("lbl-batches-list").textContent = bn ? "ব্যাচ অনুযায়ী শিক্ষার্থী সংখ্যা" : "Students per Batch";
@@ -1156,7 +1157,7 @@
     if ($("sum-end-date") && !$("sum-end-date").value) $("sum-end-date").value = today;
     const attBid = $("att-batch")?.value || "all";
     const attDt = $("att-date")?.value || today;
-    const [meRes, ov, st, res, qa, att, clsAtt, itemsRes, noticesRes] = await Promise.all([
+    const [meRes, ov, st, res, qa, att, clsAtt, itemsRes, noticesRes, sylRes] = await Promise.all([
       api("/api/me"),
       api("/api/admin/overview"),
       api(`/api/admin/students?batch_id=${encodeURIComponent(bid)}&search=${encodeURIComponent(search)}`),
@@ -1166,6 +1167,7 @@
       api(`/api/admin/attendance?batch_id=${encodeURIComponent(attBid)}&date=${encodeURIComponent(attDt)}`),
       state.checklistItems.length ? Promise.resolve({ items: state.checklistItems }) : api("/api/checklist/items"),
       api("/api/notices"),
+      api("/api/syllabus").catch(() => ({ items: [] })),
     ]);
     state.user = meRes.user || state.user;
     state.batches = ov.batches || [];
@@ -1179,6 +1181,7 @@
     state.quizAttempts = att.attempts || [];
     state.attendanceData = clsAtt || state.attendanceData;
     state.checklistItems = itemsRes.items || state.checklistItems;
+    state.syllabusItems = sylRes.items || [];
 
     $("admin-login-view").classList.add("hidden");
     $("admin-app-view").classList.remove("hidden");
@@ -1190,14 +1193,66 @@
     }
     renderAdminProfileUI();
     renderAll(forceQA);
+    renderAdminDivisions();
     if (!state.batchSummaryData) {
       loadBatchSummary();
     }
   }
 
+  function renderAdminDivisions() {
+    const customBox = $("adm-syl-custom-list");
+    const previewBox = $("adm-syl-catalog-preview");
+    const isBn = state.lang === "bn";
+    if (customBox) {
+      const items = state.syllabusItems || [];
+      if (items.length === 0) {
+        customBox.innerHTML = `<p class="brand-subtitle">${isBn ? "এখনো কোনো কাস্টম আইটেম D1-এ যোগ করা হয়নি।" : "No custom syllabus items in D1 yet."}</p>`;
+      } else {
+        customBox.innerHTML = items.map((it) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
+            <div>
+              <span class="pill">${it.division === "alim" ? (isBn ? "আলেম" : "Alim") : (isBn ? "জেনারেল" : "General")}</span>
+              <strong style="margin-left:6px;">${esc(it.folder_name)} — Part ${it.part_no}: ${esc(it.title_bn)}</strong>
+              ${it.page_range ? `<span class="brand-subtitle"> (${esc(it.page_range)})</span>` : ""}
+            </div>
+            <button type="button" class="btn btn-sm" data-del-syl="${it.id}">${isBn ? "মুছুন" : "Delete"}</button>
+          </div>
+        `).join("");
+        customBox.querySelectorAll("[data-del-syl]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            try {
+              await api(`/api/admin/syllabus/${btn.dataset.delSyl}`, { method: "DELETE" });
+              showToast(isBn ? "সিলেবাস আইটেম মুছে ফেলা হয়েছে" : "Deleted");
+              await loadAdminData();
+            } catch (err) {
+              showToast(err.message);
+            }
+          });
+        });
+      }
+    }
+    if (previewBox) {
+      const gen = Array.isArray(window.GENERAL_SYLLABUS_DATA) ? window.GENERAL_SYLLABUS_DATA : [];
+      const alim = Array.isArray(window.ALIM_SYLLABUS_DATA) ? window.ALIM_SYLLABUS_DATA : [];
+      previewBox.innerHTML = `
+        <div class="grid-2">
+          <div class="card card-sm stack-sm">
+            <strong>${isBn ? "জেনারেল বিভাগ" : "General Division"} (${gen.length} Folders)</strong>
+            ${gen.map((f) => `<div style="font-size:0.9rem;">• ${esc(f.folder)} <span class="pill">${f.pdfs.length} PDF</span></div>`).join("")}
+          </div>
+          <div class="card card-sm stack-sm">
+            <strong>${isBn ? "আলেম বিভাগ" : "Alim Division"} (${alim.length} Parts)</strong>
+            ${alim.map((p) => `<div style="font-size:0.9rem;">• <strong>${esc(p.partTitleBn)}</strong> (${p.chapters.length} ${isBn ? "অধ্যায়" : "Chapters"})</div>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+  }
+
   function switchTab(tabName) {
-    ["overview", "students", "resources", "qa"].forEach((name) => {
-      $(`apanel-${name}`).classList.toggle("hidden", name !== tabName);
+    ["overview", "students", "resources", "divisions", "qa"].forEach((name) => {
+      const el = $(`apanel-${name}`);
+      if (el) el.classList.toggle("hidden", name !== tabName);
       document.querySelectorAll(`[data-atab="${name}"]`).forEach((b) => {
         const active = name === tabName;
         b.classList.toggle("active", active);
@@ -1615,6 +1670,30 @@
         showToast(err.message);
       }
     });
+
+    if ($("adm-syllabus-form")) {
+      $("adm-syllabus-form").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          await api("/api/admin/syllabus", {
+            method: "POST",
+            body: {
+              division: $("adm-syl-division").value,
+              folder_name: $("adm-syl-folder").value.trim(),
+              part_no: Number($("adm-syl-part").value || 1),
+              title_bn: $("adm-syl-title").value.trim(),
+              page_range: $("adm-syl-pages").value.trim(),
+              summary_bn: $("adm-syl-summary").value.trim(),
+            },
+          });
+          $("adm-syllabus-form").reset();
+          showToast(bn() ? "সিলেবাস আইটেম D1-এ সংরক্ষিত হয়েছে" : "Saved to D1");
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $("resource-form").addEventListener("submit", async (e) => {
       e.preventDefault();

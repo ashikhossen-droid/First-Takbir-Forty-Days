@@ -537,6 +537,21 @@ def init_db() -> None:
             updated_by INTEGER DEFAULT NULL,
             updated_at TEXT NOT NULL DEFAULT ''
         );
+
+        CREATE TABLE IF NOT EXISTS syllabus_items (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            division TEXT NOT NULL DEFAULT 'general',
+            folder_serial INTEGER NOT NULL DEFAULT 0,
+            folder_name TEXT NOT NULL,
+            part_no INTEGER NOT NULL DEFAULT 1,
+            title_bn TEXT NOT NULL,
+            title_en TEXT NOT NULL DEFAULT '',
+            summary_bn TEXT NOT NULL DEFAULT '',
+            pdf_path TEXT NOT NULL DEFAULT '',
+            page_range TEXT NOT NULL DEFAULT '',
+            created_by INTEGER DEFAULT NULL,
+            created_at TEXT NOT NULL DEFAULT ''
+        );
         """
     )
 

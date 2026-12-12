@@ -241,6 +241,21 @@ CREATE TABLE IF NOT EXISTS class_attendance (
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS syllabus_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    division TEXT NOT NULL DEFAULT 'general',
+    folder_serial INTEGER NOT NULL DEFAULT 0,
+    folder_name TEXT NOT NULL,
+    part_no INTEGER NOT NULL DEFAULT 1,
+    title_bn TEXT NOT NULL,
+    title_en TEXT NOT NULL DEFAULT '',
+    summary_bn TEXT NOT NULL DEFAULT '',
+    pdf_path TEXT NOT NULL DEFAULT '',
+    page_range TEXT NOT NULL DEFAULT '',
+    created_by INTEGER DEFAULT NULL,
+    created_at TEXT NOT NULL DEFAULT ''
+);
+
 -- Seed batches idempotently
 INSERT OR IGNORE INTO batches (name, description, start_date, is_active, created_at) VALUES
 ('Batch-01 (তাকবীর)', 'আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — প্রথম ব্যাচ', date('now', '+6 hours'), 1, datetime('now', '+6 hours')),

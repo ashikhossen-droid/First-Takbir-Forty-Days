@@ -187,6 +187,7 @@
       <button type="button" class="nav-tab active" data-tab="takbir" id="tab-btn-takbir" role="tab" aria-selected="true">তাকবীরে উলা (৪০ দিন)</button>
       <button type="button" class="nav-tab" data-tab="checklist" id="tab-btn-checklist" role="tab" aria-selected="false">দৈনিক আমল (৪ মাস)</button>
       <button type="button" class="nav-tab" data-tab="quran" id="tab-btn-quran" role="tab" aria-selected="false">কুরআন, আমপারা ও কায়দা</button>
+      <button type="button" class="nav-tab" data-tab="divisions" id="tab-btn-divisions" role="tab" aria-selected="false">জেনারেল ও আলেম</button>
       <button type="button" class="nav-tab" data-tab="library" id="tab-btn-library" role="tab" aria-selected="false">দোয়া, পিডিএফ ও কুইজ</button>
       <button type="button" class="nav-tab" data-tab="community" id="tab-btn-community" role="tab" aria-selected="false">ফোরাম, র‍্যাংক ও সেটিংস</button>
     </nav>
@@ -441,6 +442,71 @@
       </section>
     </section>
 
+    <!-- TAB 3.5: General & Alim Divisions -->
+    <section id="panel-divisions" class="stack-lg hidden">
+      <section class="card stack-md">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h2 style="margin:0; font-size:1.15rem;" id="lbl-divisions-title">জেনারেল বিভাগ ও আলেম বিভাগ</h2>
+            <p class="brand-subtitle" style="margin:4px 0 0;" id="lbl-divisions-sub">ডুপ্লিকেটমুক্ত সিরিয়াল ও পার্ট-ভিত্তিক সিলেবাস ও স্লাইড</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;" role="tablist" aria-label="Division Switcher">
+            <button type="button" class="btn btn-primary btn-sm" id="div-subtab-general">জেনারেল বিভাগ (১৯ ফোল্ডার • ১৫৫ PDF)</button>
+            <button type="button" class="btn btn-sm" id="div-subtab-alim">আলেম বিভাগ (৪ পর্ব • ২৭ অধ্যায় স্লাইড)</button>
+          </div>
+        </div>
+
+        <!-- General Division -->
+        <div id="div-general-panel" class="stack-md">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="search" class="input" id="div-general-search" placeholder="জেনারেল বিভাগের ফোল্ডার বা পিডিএফ খুঁজুন..." style="flex:1; min-width:220px;" />
+            <button type="button" class="btn btn-sm" id="div-general-expand-all">সব খুলুন</button>
+            <button type="button" class="btn btn-sm" id="div-general-collapse-all">সব বন্ধ করুন</button>
+          </div>
+          <div id="div-general-custom-list" class="stack-sm"></div>
+          <div id="div-general-list" class="stack-sm"></div>
+        </div>
+
+        <!-- Alim Division -->
+        <div id="div-alim-panel" class="stack-md hidden">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input type="search" class="input" id="div-alim-search" placeholder="আলেম বিভাগের পর্ব বা অধ্যায় খুঁজুন..." style="flex:1; min-width:220px;" />
+            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="div-alim-part-filters">
+              <button type="button" class="btn btn-primary btn-sm" data-alim-part="all">সব পর্ব</button>
+              <button type="button" class="btn btn-sm" data-alim-part="1">পর্ব ১: দাওয়াহ</button>
+              <button type="button" class="btn btn-sm" data-alim-part="2">পর্ব ২: ধর্মসমূহ</button>
+              <button type="button" class="btn btn-sm" data-alim-part="3">পর্ব ৩: মতবাদ</button>
+              <button type="button" class="btn btn-sm" data-alim-part="4">পর্ব ৪: ফিরাকে বাতিলা</button>
+            </div>
+          </div>
+          <!-- Interactive Slide Reader -->
+          <div id="div-alim-slide-reader" class="card card-sm stack-md hidden" style="border:2px solid var(--accent-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div>
+                <span class="pill" id="alim-reader-part-badge">পর্ব ১</span>
+                <strong id="alim-reader-chapter-title" style="margin-left:8px;"></strong>
+              </div>
+              <button type="button" class="btn btn-sm" id="alim-reader-close">✕ স্লাইড বন্ধ করুন</button>
+            </div>
+            <div class="card card-sm stack-sm" style="background:var(--surface-muted);">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong id="alim-reader-slide-title" style="font-size:1.05rem;"></strong>
+                <span class="pill" id="alim-reader-slide-counter">স্লাইড ১ / ১</span>
+              </div>
+              <ul id="alim-reader-points" class="stack-sm" style="margin:6px 0 0 18px; padding:0;"></ul>
+              <p class="brand-subtitle" id="alim-reader-ref" style="margin:4px 0 0;"></p>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <button type="button" class="btn btn-sm" id="alim-reader-prev">◀ পূর্ববর্তী স্লাইড</button>
+              <button type="button" class="btn btn-primary btn-sm" id="alim-reader-next">পরবর্তী স্লাইড ▶</button>
+            </div>
+          </div>
+          <div id="div-alim-custom-list" class="stack-sm"></div>
+          <div id="div-alim-list" class="stack-md"></div>
+        </div>
+      </section>
+    </section>
+
     <!-- TAB 4: Teacher Notices, Quizzes, Class PDFs, Contextual Duas (Audio), History, Zakat -->
     <section id="panel-library" class="stack-lg hidden">
       <!-- Dedicated Notices Card -->
@@ -583,6 +649,10 @@
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
       <span id="mnav-quran">কুরআন/কায়দা</span>
     </button>
+    <button type="button" data-tab="divisions">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span id="mnav-divisions">জেনারেল/আলেম</span>
+    </button>
     <button type="button" data-tab="library">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
       <span id="mnav-library">পিডিএফ/কুইজ</span>
@@ -655,6 +725,7 @@
 
   <script src="i18n.js"></script>
   <script src="quran114.js"></script>
+  <script src="syllabus-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
