@@ -2804,10 +2804,10 @@
       customEl.innerHTML = customGen.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-primary);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong>${esc(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${esc(it.title_bn)}</strong>
-            <span class="pill">${esc(it.page_range || "D1")}</span>
+            <strong>${escapeHtml(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${escapeHtml(it.title_bn)}</strong>
+            <span class="pill">${escapeHtml(it.page_range || "D1")}</span>
           </div>
-          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${esc(it.summary_bn)}</p>` : ""}
+          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${escapeHtml(it.summary_bn)}</p>` : ""}
         </article>
       `).join("");
     }
@@ -2827,7 +2827,7 @@
     listEl.innerHTML = filtered.map((fld) => `
       <details class="card card-sm stack-sm" ${q ? "open" : ""}>
         <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <span>${esc(fld.folder)}</span>
+          <span>${escapeHtml(fld.folder)}</span>
           <span class="pill">${fld.pdfs.length} ${isBn ? "টি পিডিএফ" : "PDFs"}</span>
         </summary>
         <div class="stack-sm" style="margin-top:10px;">
@@ -2835,15 +2835,36 @@
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
               <div style="flex:1; min-width:200px;">
                 <span class="pill" style="margin-right:6px;">Part ${pdf.part}</span>
-                <strong>${esc(pdf.name)}</strong>
+                <strong>${escapeHtml(pdf.name)}</strong>
                 <span class="brand-subtitle" style="margin-left:6px;">(${pdf.size_mb} MB)</span>
               </div>
-              <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}" target="_blank" rel="noopener">${isBn ? "পিডিএফ দেখুন" : "Open PDF"}</a>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" data-open-gen-pdf="${escapeHtml(pdf.rel_path)}" data-gen-pdf-title="${escapeHtml(`${fld.folder} — Part ${pdf.part}: ${pdf.name}`)}">${isBn ? "স্লাইড / পিডিএফ পড়ুন" : "Read Here"}</button>
+                <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}" target="_blank" rel="noopener">${isBn ? "নতুন ট্যাবে খুলুন" : "New Tab"}</a>
+              </div>
             </div>
           `).join("")}
         </div>
       </details>
     `).join("");
+
+    listEl.querySelectorAll("[data-open-gen-pdf]").forEach((btn) => {
+      btn.addEventListener("click", () => openGeneralPdfViewer(btn.dataset.openGenPdf, btn.dataset.genPdfTitle));
+    });
+  }
+
+  function openGeneralPdfViewer(relPath, titleText) {
+    const box = $("div-general-pdf-viewer");
+    const frame = $("gen-pdf-frame");
+    const titleEl = $("gen-pdf-viewer-title");
+    const tabLink = $("gen-pdf-newtab");
+    if (!box || !frame) return;
+    const pdfUrl = `/api/syllabus-pdf?path=${encodeURIComponent(relPath)}`;
+    if (titleEl) titleEl.textContent = titleText || relPath;
+    if (tabLink) tabLink.href = pdfUrl;
+    frame.src = pdfUrl;
+    box.classList.remove("hidden");
+    box.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 
   function renderAlimSyllabus() {
@@ -2859,10 +2880,10 @@
       customEl.innerHTML = customAlim.map((it) => `
         <article class="card card-sm stack-sm" style="border-left:4px solid var(--accent-gold);">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <strong>${esc(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${esc(it.title_bn)}</strong>
-            <span class="pill">${esc(it.page_range || "D1")}</span>
+            <strong>${escapeHtml(it.folder_name)} — ${isBn ? "পার্ট" : "Part"} ${it.part_no}: ${escapeHtml(it.title_bn)}</strong>
+            <span class="pill">${escapeHtml(it.page_range || "D1")}</span>
           </div>
-          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${esc(it.summary_bn)}</p>` : ""}
+          ${it.summary_bn ? `<p style="margin:0; font-size:0.9rem; color:var(--text-secondary);">${escapeHtml(it.summary_bn)}</p>` : ""}
         </article>
       `).join("");
     }
@@ -2886,28 +2907,34 @@
     }
 
     listEl.innerHTML = visibleParts.map((pt) => `
-      <section class="card card-sm stack-sm">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h3 style="margin:0; font-size:1.05rem;">${esc(isBn ? pt.partTitleBn : pt.partTitleEn)}</h3>
-          <span class="pill">${isBn ? "পৃষ্ঠা" : "Pages"} ${esc(pt.pageRange)} • ${pt.chapters.length} ${isBn ? "টি অধ্যায়" : "Chapters"}</span>
-        </div>
-        <div class="grid-2">
+      <details class="card card-sm stack-sm" open>
+        <summary style="cursor:pointer; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; font-weight:600;">
+          <span style="font-size:1.05rem;">${escapeHtml(isBn ? pt.partTitleBn : pt.partTitleEn)}</span>
+          <span class="pill">${isBn ? "পৃষ্ঠা" : "Pages"} ${escapeHtml(pt.pageRange)} • ${pt.chapters.length} ${isBn ? "টি অধ্যায়" : "Chapters"}</span>
+        </summary>
+        <div class="grid-2" style="margin-top:10px;">
           ${pt.chapters.map((ch) => `
-            <article class="card card-sm stack-sm" style="border:1px solid var(--border-hairline);">
+            <article class="card card-sm stack-sm alim-ch-card" data-open-alim-ch="${escapeHtml(ch.id)}" style="border:1px solid var(--border-hairline); cursor:pointer;">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                <strong>${ch.serial}. ${esc(isBn ? ch.titleBn : ch.titleEn)}</strong>
-                <span class="pill">${isBn ? "পৃষ্ঠা" : "p."} ${esc(ch.pageRange)}</span>
+                <strong>${ch.serial}. ${escapeHtml(isBn ? ch.titleBn : ch.titleEn)}</strong>
+                <span class="pill">${isBn ? "পৃষ্ঠা" : "p."} ${escapeHtml(ch.pageRange)}</span>
               </div>
-              <p class="brand-subtitle" style="margin:0;">${ch.slides.length} ${isBn ? "টি স্লাইড" : "Slides"} — ${esc(ch.slides[0]?.slideTitle || "")}</p>
-              <button type="button" class="btn btn-primary btn-sm" data-open-alim-ch="${esc(ch.id)}">${isBn ? "স্লাইড পড়ুন" : "Open Slides"}</button>
+              <p class="brand-subtitle" style="margin:0;">${ch.slides.length} ${isBn ? "টি স্লাইড" : "Slides"} — ${escapeHtml(ch.slides[0]?.slideTitle || "")}</p>
+              <button type="button" class="btn btn-primary btn-sm" data-open-alim-ch="${escapeHtml(ch.id)}">${isBn ? "স্লাইড পড়ুন" : "Open Slides"}</button>
             </article>
           `).join("")}
         </div>
-      </section>
+      </details>
     `).join("");
 
-    listEl.querySelectorAll("[data-open-alim-ch]").forEach((btn) => {
-      btn.addEventListener("click", () => openAlimSlideDeck(btn.dataset.openAlimCh, 0));
+    listEl.querySelectorAll(".alim-ch-card").forEach((card) => {
+      card.addEventListener("click", (e) => {
+        const chId = card.dataset.openAlimCh;
+        if (chId) {
+          e.stopPropagation();
+          openAlimSlideDeck(chId, 0);
+        }
+      });
     });
   }
 
@@ -2933,7 +2960,15 @@
     $("alim-reader-chapter-title").textContent = `${foundChapter.serial}. ${isBn ? foundChapter.titleBn : foundChapter.titleEn} (${isBn ? "পৃষ্ঠা" : "p."} ${foundChapter.pageRange})`;
     $("alim-reader-slide-title").textContent = slide.slideTitle;
     $("alim-reader-slide-counter").textContent = `${isBn ? "স্লাইড" : "Slide"} ${alimReaderSlideIdx + 1} / ${foundChapter.slides.length}`;
-    $("alim-reader-points").innerHTML = slide.points.map((pt) => `<li>${esc(pt)}</li>`).join("");
+    if ($("alim-reader-slide-pills")) {
+      $("alim-reader-slide-pills").innerHTML = foundChapter.slides.map((s, idx) => `
+        <button type="button" class="btn btn-sm ${idx === alimReaderSlideIdx ? "btn-primary" : ""}" data-jump-slide="${idx}">${isBn ? "স্লাইড" : "Slide"} ${idx + 1}</button>
+      `).join("");
+      $("alim-reader-slide-pills").querySelectorAll("[data-jump-slide]").forEach((b) => {
+        b.addEventListener("click", () => openAlimSlideDeck(foundChapter.id, Number(b.dataset.jumpSlide)));
+      });
+    }
+    $("alim-reader-points").innerHTML = slide.points.map((pt) => `<li>${escapeHtml(pt)}</li>`).join("");
     $("alim-reader-ref").textContent = slide.ref ? `${isBn ? "সূত্র:" : "Ref:"} ${slide.ref}` : "";
     $("alim-reader-prev").disabled = alimReaderSlideIdx <= 0;
     $("alim-reader-next").disabled = alimReaderSlideIdx >= foundChapter.slides.length - 1;
@@ -3380,6 +3415,12 @@
     }
     if ($("div-general-search")) {
       $("div-general-search").addEventListener("input", () => renderGeneralSyllabus());
+    }
+    if ($("gen-pdf-viewer-close")) {
+      $("gen-pdf-viewer-close").addEventListener("click", () => {
+        $("div-general-pdf-viewer").classList.add("hidden");
+        if ($("gen-pdf-frame")) $("gen-pdf-frame").src = "";
+      });
     }
     if ($("div-general-expand-all")) {
       $("div-general-expand-all").addEventListener("click", () => {

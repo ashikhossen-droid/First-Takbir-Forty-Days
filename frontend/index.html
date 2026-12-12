@@ -463,6 +463,16 @@
             <button type="button" class="btn btn-sm" id="div-general-expand-all">সব খুলুন</button>
             <button type="button" class="btn btn-sm" id="div-general-collapse-all">সব বন্ধ করুন</button>
           </div>
+          <div id="div-general-pdf-viewer" class="card card-sm stack-sm hidden" style="border:2px solid var(--accent-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <strong id="gen-pdf-viewer-title">PDF</strong>
+              <div style="display:flex; gap:6px;">
+                <a class="btn btn-sm" id="gen-pdf-newtab" href="#" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন</a>
+                <button type="button" class="btn btn-sm" id="gen-pdf-viewer-close">✕ বন্ধ করুন</button>
+              </div>
+            </div>
+            <iframe id="gen-pdf-frame" title="PDF Viewer" style="width:100%; height:560px; border:1px solid var(--border-hairline); border-radius:8px; background:#fff;"></iframe>
+          </div>
           <div id="div-general-custom-list" class="stack-sm"></div>
           <div id="div-general-list" class="stack-sm"></div>
         </div>
@@ -493,6 +503,7 @@
                 <strong id="alim-reader-slide-title" style="font-size:1.05rem;"></strong>
                 <span class="pill" id="alim-reader-slide-counter">স্লাইড ১ / ১</span>
               </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;" id="alim-reader-slide-pills"></div>
               <ul id="alim-reader-points" class="stack-sm" style="margin:6px 0 0 18px; padding:0;"></ul>
               <p class="brand-subtitle" id="alim-reader-ref" style="margin:4px 0 0;"></p>
             </div>

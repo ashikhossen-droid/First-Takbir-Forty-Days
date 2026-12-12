@@ -1212,8 +1212,8 @@
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
             <div>
               <span class="pill">${it.division === "alim" ? (isBn ? "আলেম" : "Alim") : (isBn ? "জেনারেল" : "General")}</span>
-              <strong style="margin-left:6px;">${esc(it.folder_name)} — Part ${it.part_no}: ${esc(it.title_bn)}</strong>
-              ${it.page_range ? `<span class="brand-subtitle"> (${esc(it.page_range)})</span>` : ""}
+              <strong style="margin-left:6px;">${escapeHtml(it.folder_name)} — Part ${it.part_no}: ${escapeHtml(it.title_bn)}</strong>
+              ${it.page_range ? `<span class="brand-subtitle"> (${escapeHtml(it.page_range)})</span>` : ""}
             </div>
             <button type="button" class="btn btn-sm" data-del-syl="${it.id}">${isBn ? "মুছুন" : "Delete"}</button>
           </div>
@@ -1238,11 +1238,11 @@
         <div class="grid-2">
           <div class="card card-sm stack-sm">
             <strong>${isBn ? "জেনারেল বিভাগ" : "General Division"} (${gen.length} Folders)</strong>
-            ${gen.map((f) => `<div style="font-size:0.9rem;">• ${esc(f.folder)} <span class="pill">${f.pdfs.length} PDF</span></div>`).join("")}
+            ${gen.map((f) => `<div style="font-size:0.9rem;">• ${escapeHtml(f.folder)} <span class="pill">${f.pdfs.length} PDF</span></div>`).join("")}
           </div>
           <div class="card card-sm stack-sm">
             <strong>${isBn ? "আলেম বিভাগ" : "Alim Division"} (${alim.length} Parts)</strong>
-            ${alim.map((p) => `<div style="font-size:0.9rem;">• <strong>${esc(p.partTitleBn)}</strong> (${p.chapters.length} ${isBn ? "অধ্যায়" : "Chapters"})</div>`).join("")}
+            ${alim.map((p) => `<div style="font-size:0.9rem;">• <strong>${escapeHtml(p.partTitleBn)}</strong> (${p.chapters.length} ${isBn ? "অধ্যায়" : "Chapters"})</div>`).join("")}
           </div>
         </div>
       `;
