@@ -648,7 +648,7 @@ async function migrateLegacySeedHashes(db: D1Database): Promise<void> {
 async function runSeed(db: D1Database): Promise<void> {
 	// Fast-path check: if schema + core seed tables exist and have data, skip DDL/seed
 	try {
-		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol] = await Promise.all([
+		const [bCnt, uCnt, cCnt, dCnt, hCnt, rCnt, nCnt, chunkTbl, attTbl, polTbl, sylTbl, avatarCol, appCol, reqAppCol, devCol, boundDevCol, sessExpCol] = await Promise.all([
 			db.prepare("SELECT COUNT(*) AS cnt FROM batches").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(*) AS cnt FROM checklist_items").first<{ cnt: number }>(),
@@ -671,6 +671,11 @@ async function runSeed(db: D1Database): Promise<void> {
 					"SELECT name FROM sqlite_master WHERE type='table' AND name='attendance_policies'",
 				)
 				.first<{ name: string }>(),
+			db
+				.prepare(
+					"SELECT name FROM sqlite_master WHERE type='table' AND name='syllabus_items'",
+				)
+				.first<{ name: string }>(),
 			db.prepare("SELECT COUNT(avatar_url) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(approval_status) AS cnt FROM users").first<{ cnt: number }>(),
 			db.prepare("SELECT COUNT(require_approval) AS cnt FROM batches").first<{ cnt: number }>(),
@@ -689,6 +694,7 @@ async function runSeed(db: D1Database): Promise<void> {
 			chunkTbl?.name &&
 			attTbl?.name &&
 			polTbl?.name &&
+			sylTbl?.name &&
 			avatarCol !== null &&
 			appCol !== null &&
 			reqAppCol !== null &&
