@@ -1,4 +1,4 @@
-const CACHE_NAME = "first-takbir-v16";
+const CACHE_NAME = "first-takbir-v17";
 const STATIC_ASSETS = [
   "/",
   "/index.html",
@@ -21,7 +21,11 @@ function hasNonHtmlExtension(pathname) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)));
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(STATIC_ASSETS.map((url) => cache.add(url)))
+    )
+  );
   self.skipWaiting();
 });
 
@@ -34,7 +38,13 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
-// Network-First strategy so code updates load immediately, falling back to cache offline
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
+// Network-First strategy so code updates load immediately, falling back cleanly to cache offline
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/") || event.request.method !== "GET") {
@@ -53,6 +63,13 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      .catch(async () => {
+        const cached = await caches.match(event.request);
+        if (cached) return cached;
+        if (event.request.mode === "navigate") {
+          return (await caches.match("/index.html")) || (await caches.match("/"));
+        }
+        return new Response("Offline", { status: 503, statusText: "Offline" });
+      })
   );
 });

@@ -227,14 +227,93 @@
     return data;
   }
 
+  const UI_ICONS = {
+    lock: `<svg class="inline-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+    folder: `<svg class="inline-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    slides: `<svg class="inline-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
+    clock: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+    pin: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
+    wifi: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>`,
+    device: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+  };
+
+  function centerActiveDayInStrip(stripEl) {
+    if (!stripEl) return;
+    const act = stripEl.querySelector(".day-btn.active");
+    if (!act) return;
+    requestAnimationFrame(() => {
+      stripEl.scrollLeft = Math.max(0, act.offsetLeft - stripEl.clientWidth / 2 + act.clientWidth / 2);
+    });
+  }
+
+  function setTabText(id, label) {
+    const btn = $(id);
+    if (!btn) return;
+    const span = btn.querySelector(".tab-label");
+    if (span) span.textContent = label;
+    else btn.textContent = label;
+  }
+
+  function isStandalonePwa() {
+    return (
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function updatePwaInstallVisibility() {
+    const btn = $("install-app-btn");
+    const footStatus = $("footer-pwa-status");
+    const standalone = isStandalonePwa();
+    if (btn) btn.classList.toggle("hidden", standalone);
+    if (footStatus) {
+      const bn = state.lang === "bn";
+      footStatus.textContent = standalone
+        ? (bn ? "ইনস্টলকৃত অ্যাপ (PWA)" : "Installed PWA")
+        : (bn ? "অফলাইন-রেডি ওয়েব অ্যাপ" : "Offline-Ready Web App");
+    }
+  }
+
+  function closeMobileMenu() {
+    const actions = $("topbar-actions");
+    const menuBtn = $("mobile-menu-btn");
+    if (actions) actions.classList.remove("menu-open");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+  }
+
   function updateSyncPill() {
     const pill = $("sync-pill");
-    if (!navigator.onLine || state.offlineQueue.length > 0) {
-      pill.className = "pill warn";
-      pill.textContent = `${t("offline")}${state.offlineQueue.length ? ` (${state.offlineQueue.length})` : ""}`;
-    } else {
-      pill.className = "pill success";
-      pill.textContent = t("online");
+    const pillTxt = $("sync-pill-text");
+    const mPill = $("mobile-sync-pill");
+    const mTxt = $("mobile-sync-text");
+    const offlineBanner = $("offline-banner");
+    const offlineText = $("offline-banner-text");
+    const bn = state.lang === "bn";
+    const isOfflineOrQueued = !navigator.onLine || state.offlineQueue.length > 0;
+    const label = isOfflineOrQueued
+      ? `${t("offline")}${state.offlineQueue.length ? ` (${state.offlineQueue.length})` : ""}`
+      : t("online");
+
+    if (pill) pill.className = isOfflineOrQueued ? "pill warn" : "pill success";
+    if (pillTxt) pillTxt.textContent = label;
+    else if (pill) pill.textContent = label;
+
+    if (mPill) mPill.className = isOfflineOrQueued ? "pill warn" : "pill success";
+    if (mTxt) {
+      mTxt.textContent = !navigator.onLine
+        ? (bn ? "অফলাইন" : "Offline")
+        : state.offlineQueue.length > 0
+        ? `${bn ? "সিঙ্ক" : "Sync"} (${state.offlineQueue.length})`
+        : (bn ? "অনলাইন" : "Online");
+    }
+
+    if (offlineBanner) {
+      offlineBanner.classList.toggle("hidden", navigator.onLine && state.offlineQueue.length === 0);
+      if (offlineText) {
+        offlineText.textContent = !navigator.onLine
+          ? (bn ? "আপনি এখন অফলাইনে আছেন — পরিবর্তনগুলো সংরক্ষিত থাকছে, নেট পেলেই সিঙ্ক হবে।" : "You are offline — changes are queued locally and will sync when back online.")
+          : (bn ? `${state.offlineQueue.length}টি অফলাইন পরিবর্তন সিঙ্ক হচ্ছে...` : `Syncing ${state.offlineQueue.length} queued offline change(s)...`);
+      }
     }
   }
 
@@ -286,10 +365,27 @@
     }
   }
 
-  function applyTheme() {
+  function applyTheme(animateSnap = false) {
+    if (animateSnap) {
+      document.documentElement.classList.add("theme-switching");
+    }
     document.documentElement.setAttribute("data-theme", state.theme);
-    $("theme-toggle").textContent = state.theme === "dark" ? t("lightMode") : t("darkMode");
+    const isDark = state.theme === "dark";
+    $("theme-toggle").textContent = isDark ? t("lightMode") : t("darkMode");
+    const tc = $("theme-color-meta");
+    if (tc) tc.setAttribute("content", isDark ? "#0d1412" : "#0f6b4e");
+    const mBtn = $("mobile-theme-btn");
+    if (mBtn) {
+      mBtn.setAttribute("aria-pressed", String(isDark));
+      mBtn.setAttribute("aria-label", isDark ? t("lightMode") : t("darkMode"));
+      mBtn.innerHTML = isDark
+        ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`
+        : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+    }
     localStorage.setItem("ft_theme", state.theme);
+    if (animateSnap) {
+      requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("theme-switching")));
+    }
   }
 
   function populateQuranSurahSelect() {
@@ -385,18 +481,23 @@
     $("lbl-reg-password").textContent = t("passwordLabel");
     $("btn-reg-submit").textContent = t("registerBtn");
 
-    $("tab-btn-takbir").textContent = t("tabTakbir");
-    $("tab-btn-checklist").textContent = t("tabChecklist");
-    if ($("tab-btn-quran")) $("tab-btn-quran").textContent = t("tabQuran");
-    if ($("tab-btn-divisions")) $("tab-btn-divisions").textContent = state.lang === "bn" ? "জেনারেল ও আলেম" : "General & Alim";
-    $("tab-btn-library").textContent = t("tabLibrary");
-    $("tab-btn-community").textContent = t("tabCommunity");
+    setTabText("tab-btn-takbir", t("tabTakbir"));
+    setTabText("tab-btn-checklist", t("tabChecklist"));
+    setTabText("tab-btn-quran", t("tabQuran"));
+    setTabText("tab-btn-divisions", bn ? "জেনারেল ও আলেম" : "General & Alim");
+    setTabText("tab-btn-library", t("tabLibrary"));
+    setTabText("tab-btn-community", t("tabCommunity"));
     if ($("mnav-takbir")) $("mnav-takbir").textContent = t("mnavTakbir");
     if ($("mnav-checklist")) $("mnav-checklist").textContent = t("mnavChecklist");
     if ($("mnav-quran")) $("mnav-quran").textContent = t("mnavQuran");
-    if ($("mnav-divisions")) $("mnav-divisions").textContent = state.lang === "bn" ? "জেনারেল/আলেম" : "Gen/Alim";
+    if ($("mnav-divisions")) $("mnav-divisions").textContent = bn ? "বিভাগ" : "Divisions";
     if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
     if ($("mnav-community")) $("mnav-community").textContent = t("mnavCommunity");
+    if ($("sw-update-text")) $("sw-update-text").textContent = bn ? "অ্যাপের নতুন ভার্সন প্রস্তুত আছে।" : "A new version of the app is ready.";
+    if ($("sw-reload-btn")) $("sw-reload-btn").textContent = bn ? "এখনই আপডেট করুন" : "Update Now";
+    if ($("footer-brand-note")) $("footer-brand-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — First Takbir 40 Days PWA" : "As-Sunnah Skill Development Institute — First Takbir 40 Days PWA";
+    if ($("footer-admin-link")) $("footer-admin-link").textContent = t("adminLink");
+    updatePwaInstallVisibility();
 
     $("lbl-takbir-progress").textContent = t("takbirProgress");
     $("lbl-streak").textContent = t("currentStreak");
@@ -623,6 +724,7 @@
       </button>`;
     }
     strip.innerHTML = stripHtml;
+    centerActiveDayInStrip(strip);
     strip.querySelectorAll("[data-day40]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedDay40 = Number(btn.dataset.day40);
@@ -980,6 +1082,7 @@
       </button>`;
     }
     dstrip.innerHTML = dhtml;
+    centerActiveDayInStrip(dstrip);
     dstrip.querySelectorAll("[data-day30]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.selectedDay30 = Number(btn.dataset.day30);
@@ -2594,18 +2697,19 @@
     if (policyHint) {
       const badges = [];
       if (state.attendanceSessionExpiresAt) {
-        badges.push(bn ? `⏱ মেয়াদ: ${state.attendanceSessionExpiresAt.slice(11, 16)}` : `⏱ Exp: ${state.attendanceSessionExpiresAt.slice(11, 16)}`);
+        const expTime = escapeHtml(state.attendanceSessionExpiresAt.slice(11, 16));
+        badges.push(`${UI_ICONS.clock} ${bn ? `মেয়াদ: ${expTime}` : `Exp: ${expTime}`}`);
       }
       if (pol.location_required) {
-        badges.push(bn ? `📍 GPS সীমানা (${pol.radius_m || 50}মিঃ)` : `📍 GPS Geofence (${pol.radius_m || 50}m)`);
+        badges.push(`${UI_ICONS.pin} ${bn ? `GPS সীমানা (${pol.radius_m || 50}মিঃ)` : `GPS Geofence (${pol.radius_m || 50}m)`}`);
       }
       if (pol.ip_required) {
-        badges.push(bn ? "🌐 ক্লাস ওয়াই-ফাই" : "🌐 Classroom Wi-Fi");
+        badges.push(`${UI_ICONS.wifi} ${bn ? "ক্লাস ওয়াই-ফাই" : "Classroom Wi-Fi"}`);
       }
       if (pol.require_device_lock) {
-        badges.push(bn ? "📱 ডিভাইস লক" : "📱 Device Lock");
+        badges.push(`${UI_ICONS.device} ${bn ? "ডিভাইস লক" : "Device Lock"}`);
       }
-      policyHint.textContent = badges.join(" • ");
+      policyHint.innerHTML = badges.join(" • ");
       policyHint.classList.toggle("hidden", badges.length === 0);
     }
     if (!att) {
@@ -2628,16 +2732,16 @@
     }
     const distInfo =
       att.check_in_distance_m !== null && att.check_in_distance_m !== undefined
-        ? ` • 📍${Math.round(Number(att.check_in_distance_m))}m`
+        ? ` • ${UI_ICONS.pin} ${Math.round(Number(att.check_in_distance_m))}m`
         : "";
     if (att.check_out_at) {
       pill.className = "pill success";
       pill.textContent = bn ? "হাজিরা সম্পন্ন" : "Completed";
-      detail.textContent = `${bn ? "প্রবেশ" : "In"}: ${att.check_in_at} • ${bn ? "প্রস্থান" : "Out"}: ${att.check_out_at}${distInfo}`;
+      detail.innerHTML = `${bn ? "প্রবেশ" : "In"}: ${escapeHtml(att.check_in_at)} • ${bn ? "প্রস্থান" : "Out"}: ${escapeHtml(att.check_out_at)}${distInfo}`;
     } else {
       pill.className = "pill gold";
       pill.textContent = bn ? "ক্লাসে উপস্থিত" : "Checked In";
-      detail.textContent = `${bn ? "প্রবেশ সময়" : "Checked In"}: ${att.check_in_at}${distInfo} (${bn ? "ক্লাস শেষে প্রস্থান চাপুন" : "Tap Check-Out after class"})`;
+      detail.innerHTML = `${bn ? "প্রবেশ সময়" : "Checked In"}: ${escapeHtml(att.check_in_at)}${distInfo} (${bn ? "ক্লাস শেষে প্রস্থান চাপুন" : "Tap Check-Out after class"})`;
     }
   }
 
@@ -2749,10 +2853,18 @@
     try {
       const res = await api("/api/batches");
       state.batches = res.batches || [];
+      try { localStorage.setItem("ft_batches_cache", JSON.stringify(state.batches)); } catch (e) {}
+    } catch (e) {
+      try {
+        const cachedB = JSON.parse(localStorage.getItem("ft_batches_cache") || "[]");
+        if (Array.isArray(cachedB) && cachedB.length) state.batches = cachedB;
+      } catch (ce) {}
+    }
+    if ($("reg-batch") && state.batches.length) {
       $("reg-batch").innerHTML = state.batches
         .map((b) => `<option value="${b.id}">${escapeHtml(b.name)}</option>`)
         .join("");
-    } catch (e) {}
+    }
   }
 
   function switchTab(tabName) {
@@ -2788,7 +2900,13 @@
       try {
         const res = await api("/api/syllabus");
         syllabusCustomItems = res.items || [];
-      } catch (e) {}
+        try { localStorage.setItem("ft_syllabus_cache", JSON.stringify(syllabusCustomItems)); } catch (e) {}
+      } catch (e) {
+        try {
+          const cachedS = JSON.parse(localStorage.getItem("ft_syllabus_cache") || "null");
+          if (Array.isArray(cachedS)) syllabusCustomItems = cachedS;
+        } catch (ce) {}
+      }
     }
     const isBn = state.lang === "bn";
     const unlockedGen = syllabusCustomItems.filter((it) => it.division === "general");
@@ -2855,7 +2973,7 @@
       .filter((fld) => fld.pdfs.length > 0);
 
     if (unlockedFolders.length === 0 && (!customEl || !customEl.innerHTML.trim())) {
-      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500;">🔒 ${isBn ? "বর্তমানে জেনারেল বিভাগের কোনো ফোল্ডার বা পিডিএফ আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No General folders or PDFs are unlocked yet. An admin must unlock them first."}</p></div>`;
+      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500; display:flex; align-items:center; gap:8px;">${UI_ICONS.lock} <span>${isBn ? "বর্তমানে জেনারেল বিভাগের কোনো ফোল্ডার বা পিডিএফ আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No General folders or PDFs are unlocked yet. An admin must unlock them first."}</span></p></div>`;
       return;
     }
 
@@ -2874,7 +2992,7 @@
     listEl.innerHTML = filtered.map((fld) => `
       <details class="card card-sm stack-sm" ${q ? "open" : ""}>
         <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span>📂 ${escapeHtml(fld.folder)}</span>
+          <span style="display:inline-flex; align-items:center; gap:8px;">${UI_ICONS.folder} ${escapeHtml(fld.folder)}</span>
           <span style="display:flex; gap:6px; align-items:center;">
             ${fld.slides && fld.slides.length ? `<span class="pill gold">${fld.slides.length} ${isBn ? "স্লাইড" : "Slides"}</span>` : ""}
             <span class="pill">${fld.pdfs.length} ${isBn ? "টি পিডিএফ" : "PDFs"}</span>
@@ -2882,8 +3000,8 @@
         </summary>
         <div class="stack-sm" style="margin-top:10px;">
           ${fld.slides && fld.slides.length ? `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:var(--surface-muted); border-radius:8px;">
-              <strong>📑 ${isBn ? "এই ফোল্ডারের প্রেজেন্টেশন স্লাইড ও পাঠ্যনোট" : "Folder Presentation Slides & Notes"} (${fld.slides.length})</strong>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; background:var(--bg-subtle); border-radius:8px;">
+              <strong style="display:inline-flex; align-items:center; gap:6px;">${UI_ICONS.slides} ${isBn ? "এই ফোল্ডারের প্রেজেন্টেশন স্লাইড ও পাঠ্যনোট" : "Folder Presentation Slides & Notes"} (${fld.slides.length})</strong>
               <button type="button" class="btn btn-gold btn-sm" data-open-gen-slides="${fld.serial}">${isBn ? "স্লাইড পড়ুন" : "Open Slides"}</button>
             </div>
           ` : ""}
@@ -2990,7 +3108,7 @@
       .filter((pt) => pt.chapters.length > 0);
 
     if (unlockedParts.length === 0 && (!customEl || !customEl.innerHTML.trim())) {
-      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500;">🔒 ${isBn ? "বর্তমানে আলেম বিভাগের কোনো অধ্যায় বা স্লাইড আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No Alim chapters or slides are unlocked yet. An admin must unlock them first."}</p></div>`;
+      listEl.innerHTML = `<div class="card card-sm"><p style="margin:0; font-weight:500; display:flex; align-items:center; gap:8px;">${UI_ICONS.lock} <span>${isBn ? "বর্তমানে আলেম বিভাগের কোনো অধ্যায় বা স্লাইড আনলক করা নেই। অ্যাডমিন প্যানেল থেকে আনলক করলে এখানে দেখতে ও পড়তে পারবেন।" : "No Alim chapters or slides are unlocked yet. An admin must unlock them first."}</span></p></div>`;
       return;
     }
 
@@ -3084,11 +3202,38 @@
     $("lang-toggle").addEventListener("click", () => {
       state.lang = state.lang === "bn" ? "en" : "bn";
       applyLanguage();
+      closeMobileMenu();
     });
     $("theme-toggle").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
-      applyTheme();
+      applyTheme(true);
+      closeMobileMenu();
     });
+    if ($("mobile-theme-btn")) {
+      $("mobile-theme-btn").addEventListener("click", () => {
+        state.theme = state.theme === "dark" ? "light" : "dark";
+        applyTheme(true);
+      });
+    }
+    if ($("mobile-menu-btn") && $("topbar-actions")) {
+      $("mobile-menu-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        const open = $("topbar-actions").classList.toggle("menu-open");
+        $("mobile-menu-btn").setAttribute("aria-expanded", String(open));
+      });
+      document.addEventListener("click", (e) => {
+        if (
+          $("topbar-actions").classList.contains("menu-open") &&
+          !$("topbar-actions").contains(e.target) &&
+          !$("mobile-menu-btn").contains(e.target)
+        ) {
+          closeMobileMenu();
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeMobileMenu();
+      });
+    }
     const showAuthPanel = (panel) => {
       $("login-form").classList.toggle("hidden", panel !== "login");
       $("register-form").classList.toggle("hidden", panel !== "register");
@@ -3280,9 +3425,17 @@
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
+      updatePwaInstallVisibility();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      state.deferredInstallPrompt = null;
+      updatePwaInstallVisibility();
+      showToast(state.lang === "bn" ? "অ্যাপটি সফলভাবে ইনস্টল হয়েছে!" : "App installed successfully!");
     });
 
     $("install-app-btn").addEventListener("click", async () => {
+      closeMobileMenu();
       if (state.deferredInstallPrompt) {
         state.deferredInstallPrompt.prompt();
         await state.deferredInstallPrompt.userChoice;
@@ -3307,6 +3460,7 @@
     });
 
     $("logout-btn").addEventListener("click", async () => {
+      closeMobileMenu();
       stopQuranAudio();
       try {
         await api("/api/auth/logout", { method: "POST" });
@@ -3317,6 +3471,7 @@
       nisabManuallyEdited = false;
       localStorage.removeItem("ft_token");
       localStorage.removeItem("ft_offline_cache");
+      document.documentElement.classList.remove("ft-has-token");
       $("auth-view").classList.remove("hidden");
       $("app-view").classList.add("hidden");
       $("mobile-nav").classList.add("hidden");
@@ -3330,6 +3485,7 @@
 
     if ($("profile-open-btn") && $("profile-modal")) {
       $("profile-open-btn").addEventListener("click", () => {
+        closeMobileMenu();
         state.pendingAvatarUrl = state.user?.avatar_url || "";
         renderProfileUI();
         $("profile-modal").classList.remove("hidden");
@@ -3684,32 +3840,103 @@
     window.addEventListener("offline", updateSyncPill);
   }
 
-  async function init() {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(() => {});
+  function registerPwaServiceWorker() {
+    if (!("serviceWorker" in navigator)) return;
+    let waitingWorker = null;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    if ($("sw-reload-btn")) {
+      $("sw-reload-btn").addEventListener("click", () => {
+        if (waitingWorker) {
+          waitingWorker.postMessage({ type: "SKIP_WAITING" });
+        } else {
+          window.location.reload();
+        }
+      });
     }
+    navigator.serviceWorker
+      .register("sw.js")
+      .then((reg) => {
+        if (reg.waiting) {
+          waitingWorker = reg.waiting;
+          if ($("sw-update-bar")) $("sw-update-bar").classList.remove("hidden");
+        }
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) {
+              waitingWorker = nw;
+              if ($("sw-update-bar")) $("sw-update-bar").classList.remove("hidden");
+            }
+          });
+        });
+      })
+      .catch(() => {});
+  }
+
+  function applyHashTabIfPresent() {
+    const hash = (window.location.hash || "").replace(/^#/, "").trim();
+    if (["takbir", "checklist", "quran", "divisions", "library", "community"].includes(hash) && state.user) {
+      switchTab(hash);
+    }
+  }
+
+  async function init() {
+    registerPwaServiceWorker();
     bindEvents();
     applyLanguage();
+    updatePwaInstallVisibility();
+    window.addEventListener("hashchange", applyHashTabIfPresent);
+
+    if (state.token) {
+      try {
+        const cached = JSON.parse(localStorage.getItem("ft_offline_cache") || "null");
+        if (cached && cached.user) {
+          hydrateStateFromCache(cached);
+          applyHashTabIfPresent();
+          updateSyncPill();
+        }
+      } catch (cacheErr) {}
+    }
+
     await loadBatches();
     if (state.token) {
       try {
         await loadAllData();
+        applyHashTabIfPresent();
         await flushOfflineQueue();
       } catch (e) {
         if (e && e.status === 401) {
           localStorage.removeItem("ft_token");
           localStorage.removeItem("ft_offline_cache");
           state.token = "";
+          state.user = null;
+          document.documentElement.classList.remove("ft-has-token");
+          $("auth-view").classList.remove("hidden");
+          $("app-view").classList.add("hidden");
+          $("mobile-nav").classList.add("hidden");
         } else {
           try {
             const cached = JSON.parse(localStorage.getItem("ft_offline_cache") || "null");
             if (cached && cached.user) {
               hydrateStateFromCache(cached);
+              applyHashTabIfPresent();
               updateSyncPill();
+            } else {
+              document.documentElement.classList.remove("ft-has-token");
             }
-          } catch (cacheErr) {}
+          } catch (cacheErr) {
+            document.documentElement.classList.remove("ft-has-token");
+          }
         }
       }
+    } else {
+      document.documentElement.classList.remove("ft-has-token");
     }
     setInterval(renderBanner, 30000);
   }

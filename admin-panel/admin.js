@@ -157,13 +157,55 @@
     }
   }
 
-  function applyTheme() {
+  const ADM_ICONS = {
+    lock: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+    unlock: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
+    folder: `<svg class="inline-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+    slides: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>`,
+    file: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+    trash: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+    book: `<svg class="inline-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
+    pin: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
+    device: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+    wifi: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+    close: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+  };
+
+  function setAdmTabText(id, label) {
+    const el = $(id);
+    if (!el) return;
+    const span = el.querySelector(".tab-label");
+    if (span) span.textContent = label;
+    else el.textContent = label;
+  }
+
+  function closeAdmMobileMenu() {
+    const actions = $("adm-topbar-actions");
+    const menuBtn = $("adm-mobile-menu-btn");
+    if (actions) actions.classList.remove("menu-open");
+    if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
+  }
+
+  function applyTheme(animateSnap = false) {
+    if (animateSnap) document.documentElement.classList.add("theme-switching");
     document.documentElement.setAttribute("data-theme", state.theme);
-    $("theme-toggle").textContent =
-      state.theme === "dark"
-        ? state.lang === "bn" ? "লাইট মোড" : "Light Mode"
-        : state.lang === "bn" ? "ডার্ক মোড" : "Dark Mode";
+    const isDark = state.theme === "dark";
+    $("theme-toggle").textContent = isDark
+      ? state.lang === "bn" ? "লাইট মোড" : "Light Mode"
+      : state.lang === "bn" ? "ডার্ক মোড" : "Dark Mode";
+    const tc = $("adm-theme-color-meta");
+    if (tc) tc.setAttribute("content", isDark ? "#0d1412" : "#0f6b4e");
+    const mBtn = $("adm-mobile-theme-btn");
+    if (mBtn) {
+      mBtn.setAttribute("aria-pressed", String(isDark));
+      mBtn.innerHTML = isDark
+        ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>`
+        : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
+    }
     localStorage.setItem("ft_theme", state.theme);
+    if (animateSnap) {
+      requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("theme-switching")));
+    }
   }
 
   function applyLanguage() {
@@ -217,11 +259,13 @@
     if ($("btn-adm-reset-data")) $("btn-adm-reset-data").textContent = bn ? "ডেটা রিসেট করুন" : "Reset Student Data";
     if ($("btn-adm-delete-student")) $("btn-adm-delete-student").textContent = bn ? "শিক্ষার্থী মুছুন" : "Delete Student";
 
-    $("atab-overview").textContent = bn ? "ড্যাশবোর্ড ও ব্যাচসমূহ" : "Dashboard & Batches";
-    $("atab-students").textContent = bn ? "শিক্ষার্থী ও চেকলিস্ট" : "Students & Checklists";
-    $("atab-resources").textContent = bn ? "পিডিএফ, হাদিস ও কুইজ" : "PDFs, Hadith & Quizzes";
-    if ($("atab-divisions")) $("atab-divisions").textContent = bn ? "জেনারেল ও আলেম" : "General & Alim";
-    $("atab-qa").textContent = bn ? "প্রশ্নোত্তর (স্কলার) ও নোটিশ" : "Q&A (Scholar) & Notices";
+    setAdmTabText("atab-overview", bn ? "ড্যাশবোর্ড ও ব্যাচসমূহ" : "Dashboard & Batches");
+    setAdmTabText("atab-students", bn ? "শিক্ষার্থী ও চেকলিস্ট" : "Students & Checklists");
+    setAdmTabText("atab-resources", bn ? "পিডিএফ, হাদিস ও কুইজ" : "PDFs, Hadith & Quizzes");
+    setAdmTabText("atab-divisions", bn ? "জেনারেল ও আলেম" : "General & Alim");
+    setAdmTabText("atab-qa", bn ? "প্রশ্নোত্তর (স্কলার) ও নোটিশ" : "Q&A (Scholar) & Notices");
+    if ($("adm-footer-note")) $("adm-footer-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — Admin & Scholar Console" : "As-Sunnah Skill Development Institute — Admin & Scholar Console";
+    if ($("adm-footer-student-link")) $("adm-footer-student-link").textContent = bn ? "শিক্ষার্থী পোর্টাল" : "Student Portal";
 
     $("lbl-batches-list").textContent = bn ? "ব্যাচ অনুযায়ী শিক্ষার্থী সংখ্যা" : "Students per Batch";
     $("lbl-create-batch").textContent = bn ? "নতুন ব্যাচ তৈরি করুন" : "Create New Batch";
@@ -288,7 +332,7 @@
     $("adm-p-desc").placeholder = bn ? "অ্যাডমিন কর্তৃক সংশোধিত..." : "Corrected by admin...";
     $("lbl-adm-p-dua").textContent = bn ? "সালাতের পরের দোয়া" : "Post-Salah Dua";
     $("lbl-adm-p-kalima").textContent = bn ? "তাসবিহ / কালেমা" : "Tasbih / Kalima";
-    if ($("btn-adm-reset-device")) $("btn-adm-reset-device").textContent = bn ? "📱 ডিভাইস রিসেট" : "📱 Reset Device";
+    if ($("btn-adm-reset-device")) $("btn-adm-reset-device").innerHTML = `${ADM_ICONS.device} ${bn ? "ডিভাইস রিসেট" : "Reset Device"}`;
     if ($("lbl-att-policy-title")) $("lbl-att-policy-title").textContent = bn ? "ক্লাসরুম লোকেশন ও ডিভাইস নিয়ন্ত্রণ (বাইরে থেকে হাজিরা বন্ধ)" : "Classroom Location & Device Restrictions";
     if ($("lbl-att-policy-strict")) $("lbl-att-policy-strict").textContent = bn ? "সক্রিয় সেশন/পিন ছাড়া হাজিরা বন্ধ (Strict Mode)" : "Require active session/PIN (block outside check-ins)";
     if ($("lbl-att-policy-device")) $("lbl-att-policy-device").textContent = bn ? "ডিভাইস লক (১টি ডিভাইস = ১ জন শিক্ষার্থী)" : "Device Lock (1 device per student)";
@@ -296,11 +340,11 @@
     if ($("lbl-att-policy-lng")) $("lbl-att-policy-lng").textContent = bn ? "ক্লাসরুম Longitude (ঐচ্ছিক)" : "Classroom Longitude (optional)";
     if ($("lbl-att-policy-radius")) $("lbl-att-policy-radius").textContent = bn ? "সীমানা / ব্যাসার্ধ (মিটার: ২০–৫০০০)" : "Geofence Radius (meters: 20–5000)";
     if ($("lbl-att-policy-ip")) $("lbl-att-policy-ip").textContent = bn ? "অনুমোদিত ক্লাসরুম ওয়াই-ফাই / IP (ঐচ্ছিক)" : "Allowed Classroom Wi-Fi / IP (optional)";
-    if ($("btn-att-use-my-gps")) $("btn-att-use-my-gps").textContent = bn ? "📍 বর্তমান লোকেশন নিন" : "📍 Use Current GPS";
-    if ($("btn-att-clear-gps")) $("btn-att-clear-gps").textContent = bn ? "✕ লোকেশন মুছুন" : "✕ Clear GPS";
-    if ($("btn-att-use-my-ip")) $("btn-att-use-my-ip").textContent = bn ? "🌐 বর্তমান IP বসান" : "🌐 Use Current IP";
+    if ($("btn-att-use-my-gps")) $("btn-att-use-my-gps").innerHTML = `${ADM_ICONS.pin} ${bn ? "বর্তমান লোকেশন নিন" : "Use Current GPS"}`;
+    if ($("btn-att-clear-gps")) $("btn-att-clear-gps").innerHTML = `${ADM_ICONS.close} ${bn ? "লোকেশন মুছুন" : "Clear GPS"}`;
+    if ($("btn-att-use-my-ip")) $("btn-att-use-my-ip").innerHTML = `${ADM_ICONS.wifi} ${bn ? "বর্তমান IP বসান" : "Use Current IP"}`;
     if ($("btn-save-att-policy")) $("btn-save-att-policy").textContent = bn ? "নিয়ন্ত্রণ সেভ করুন" : "Save Restrictions";
-    if ($("btn-close-att-session")) $("btn-close-att-session").textContent = bn ? "🔒 সেশন বন্ধ করুন" : "🔒 Close Session";
+    if ($("btn-close-att-session")) $("btn-close-att-session").innerHTML = `${ADM_ICONS.lock} ${bn ? "সেশন বন্ধ করুন" : "Close Session"}`;
     if ($("lbl-att-duration")) $("lbl-att-duration").textContent = bn ? "পিনের মেয়াদ (সময়সীমা)" : "PIN Expiry";
     if ($("lbl-att-policy-hint")) $("lbl-att-policy-hint").textContent = bn ? "টিপস: শিক্ষার্থীরা ১০০–২০০ মিটার দূরে থাকলে GPS সীমানা ৩০–৫০ মিটার রাখুন এবং প্রতি ক্লাসে ১০ মিনিটের নতুন পিন দিন।" : "Tip: If dorms are 100–200m away, set GPS radius to 30–50m and use a 10-min rotating PIN.";
     $("btn-adm-save-prayer").textContent = bn ? "সালাত সংরক্ষণ / সংশোধন করুন" : "Save / Override Prayer";
@@ -1441,16 +1485,16 @@
             return `
               <details class="card card-sm stack-sm" ${q ? "open" : ""}>
                 <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span>📂 ${escapeHtml(fld.folder)}</span>
+                  <span style="display:inline-flex; align-items:center; gap:8px;">${ADM_ICONS.folder} ${escapeHtml(fld.folder)}</span>
                   <span style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-                    <span class="pill ${unCount > 0 ? "success" : "warn"}">${unCount > 0 ? `🔓 ${unCount}/${fld.pdfs.length}` : `🔒 ০/${fld.pdfs.length}`}</span>
+                    <span class="pill ${unCount > 0 ? "success" : "warn"}">${unCount > 0 ? `${ADM_ICONS.unlock} ${unCount}/${fld.pdfs.length}` : `${ADM_ICONS.lock} ০/${fld.pdfs.length}`}</span>
                     ${fld.slides && fld.slides.length ? `<span class="pill gold">${fld.slides.length} স্লাইড</span>` : ""}
                   </span>
                 </summary>
                 <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding:6px 8px; background:var(--bg-subtle); border-radius:8px; align-items:center;">
-                  ${fld.slides && fld.slides.length ? `<button type="button" class="btn btn-gold btn-sm" data-adm-gen-slides="${fld.serial}">📑 স্লাইড পড়ুন (${fld.slides.length})</button>` : ""}
-                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="general" data-adm-folder-name="${escapeHtml(fld.folder)}">${allUnlocked ? `🔒 ফোল্ডার লক (${escapeHtml(activeBatchName)})` : `🔓 ফোল্ডার আনলক (${escapeHtml(activeBatchName)})`}</button>
-                  <button type="button" class="btn btn-sm" data-adm-folder-del="general" data-adm-folder-name="${escapeHtml(fld.folder)}">🗑 ফোল্ডার মুছুন</button>
+                  ${fld.slides && fld.slides.length ? `<button type="button" class="btn btn-gold btn-sm" data-adm-gen-slides="${fld.serial}">${ADM_ICONS.slides} স্লাইড পড়ুন (${fld.slides.length})</button>` : ""}
+                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="general" data-adm-folder-name="${escapeHtml(fld.folder)}">${allUnlocked ? `${ADM_ICONS.lock} ফোল্ডার লক (${escapeHtml(activeBatchName)})` : `${ADM_ICONS.unlock} ফোল্ডার আনলক (${escapeHtml(activeBatchName)})`}</button>
+                  <button type="button" class="btn btn-sm" data-adm-folder-del="general" data-adm-folder-name="${escapeHtml(fld.folder)}">${ADM_ICONS.trash} ফোল্ডার মুছুন</button>
                 </div>
                 <div class="stack-sm" style="margin-top:8px;">
                   ${fld.pdfs.map((pdf) => {
@@ -1459,17 +1503,17 @@
                     return `
                       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
                         <div style="flex:1; min-width:220px;">
-                          <span class="pill ${locked ? "warn" : "success"}" style="margin-right:6px;">${locked ? "🔒 লকড" : "🔓 আনলকড"}</span>
+                          <span class="pill ${locked ? "warn" : "success"}" style="margin-right:6px;">${locked ? `${ADM_ICONS.lock} লকড` : `${ADM_ICONS.unlock} আনলকড`}</span>
                           <span class="pill" style="margin-right:6px;">Part ${pdf.part}</span>
                           <strong>${escapeHtml(pdf.name)}</strong>
                           <span class="brand-subtitle" style="margin-left:6px;">(${pdf.size_mb} MB)</span>
                           ${renderBatchChipsHtml(pdf.dbItem)}
                         </div>
                         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                          <button type="button" class="btn btn-sm" data-adm-gen-pdf="${escapeHtml(pdf.rel_path)}" data-adm-gen-title="${escapeHtml(`${fld.folder} — Part ${pdf.part}: ${pdf.name}`)}">📄 পড়ুন</button>
+                          <button type="button" class="btn btn-sm" data-adm-gen-pdf="${escapeHtml(pdf.rel_path)}" data-adm-gen-title="${escapeHtml(`${fld.folder} — Part ${pdf.part}: ${pdf.name}`)}">${ADM_ICONS.file} পড়ুন</button>
                           <a class="btn btn-sm" href="/api/syllabus-pdf?path=${encodeURIComponent(pdf.rel_path)}${tokQ}" target="_blank" rel="noopener">নতুন ট্যাবে</a>
-                          <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-item-lock="${pdf.dbItem.id}" data-adm-next-lock="${locked ? 0 : 1}">${locked ? "🔓 আনলক" : "🔒 লক"}</button>
-                          <button type="button" class="btn btn-sm" data-del-syl="${pdf.dbItem.id}">🗑 মুছুন</button>
+                          <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-item-lock="${pdf.dbItem.id}" data-adm-next-lock="${locked ? 0 : 1}">${locked ? `${ADM_ICONS.unlock} আনলক` : `${ADM_ICONS.lock} লক`}</button>
+                          <button type="button" class="btn btn-sm" data-del-syl="${pdf.dbItem.id}">${ADM_ICONS.trash} মুছুন</button>
                         </div>
                       </div>
                     `;
@@ -1548,15 +1592,15 @@
             return `
               <details class="card card-sm stack-sm" open>
                 <summary style="cursor:pointer; font-weight:600; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-                  <span>📖 ${escapeHtml(pt.partTitleBn)}</span>
+                  <span style="display:inline-flex; align-items:center; gap:8px;">${ADM_ICONS.book} ${escapeHtml(pt.partTitleBn)}</span>
                   <span style="display:flex; gap:6px; align-items:center;">
-                    <span class="pill ${unCount > 0 ? "success" : "warn"}">${unCount > 0 ? `🔓 ${unCount}/${pt.chapters.length}` : `🔒 ০/${pt.chapters.length}`}</span>
+                    <span class="pill ${unCount > 0 ? "success" : "warn"}">${unCount > 0 ? `${ADM_ICONS.unlock} ${unCount}/${pt.chapters.length}` : `${ADM_ICONS.lock} ০/${pt.chapters.length}`}</span>
                     <span class="pill">পৃষ্ঠা ${escapeHtml(pt.pageRange)}</span>
                   </span>
                 </summary>
                 <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; padding:6px 8px; background:var(--bg-subtle); border-radius:8px;">
-                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">${allUnlocked ? `🔒 পুরো পর্ব লক (${escapeHtml(activeBatchName)})` : `🔓 পুরো পর্ব আনলক (${escapeHtml(activeBatchName)})`}</button>
-                  <button type="button" class="btn btn-sm" data-adm-folder-del="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">🗑 পর্ব মুছুন</button>
+                  <button type="button" class="btn btn-sm ${allUnlocked ? "" : "btn-primary"}" data-adm-folder-lock="${allUnlocked ? 1 : 0}" data-adm-folder-div="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">${allUnlocked ? `${ADM_ICONS.lock} পুরো পর্ব লক (${escapeHtml(activeBatchName)})` : `${ADM_ICONS.unlock} পুরো পর্ব আনলক (${escapeHtml(activeBatchName)})`}</button>
+                  <button type="button" class="btn btn-sm" data-adm-folder-del="alim" data-adm-folder-name="${escapeHtml(pt.partTitleBn)}">${ADM_ICONS.trash} পর্ব মুছুন</button>
                 </div>
                 <div class="grid-2" style="margin-top:10px;">
                   ${pt.chapters.map((ch) => {
@@ -1565,14 +1609,14 @@
                       <article class="card card-sm stack-sm" style="border:1px solid var(--border-hairline);">
                         <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                           <strong>${ch.serial}. ${escapeHtml(ch.titleBn)}</strong>
-                          <span class="pill ${locked ? "warn" : "success"}">${locked ? "🔒 লকড" : "🔓 আনলকড"}</span>
+                          <span class="pill ${locked ? "warn" : "success"}">${locked ? `${ADM_ICONS.lock} লকড` : `${ADM_ICONS.unlock} আনলকড`}</span>
                         </div>
                         <p class="brand-subtitle" style="margin:0;">পৃষ্ঠা ${escapeHtml(ch.pageRange)} • ${ch.slides.length} টি স্লাইড — ${escapeHtml(ch.slides[0]?.slideTitle || "")}</p>
                         ${renderBatchChipsHtml(ch.dbItem)}
                         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                          <button type="button" class="btn btn-gold btn-sm" data-adm-open-alim="${escapeHtml(ch.id)}">📖 স্লাইড পড়ুন</button>
-                          <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-item-lock="${ch.dbItem.id}" data-adm-next-lock="${locked ? 0 : 1}">${locked ? "🔓 আনলক" : "🔒 লক"}</button>
-                          <button type="button" class="btn btn-sm" data-del-syl="${ch.dbItem.id}">🗑 মুছুন</button>
+                          <button type="button" class="btn btn-gold btn-sm" data-adm-open-alim="${escapeHtml(ch.id)}">${ADM_ICONS.book} স্লাইড পড়ুন</button>
+                          <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-item-lock="${ch.dbItem.id}" data-adm-next-lock="${locked ? 0 : 1}">${locked ? `${ADM_ICONS.unlock} আনলক` : `${ADM_ICONS.lock} লক`}</button>
+                          <button type="button" class="btn btn-sm" data-del-syl="${ch.dbItem.id}">${ADM_ICONS.trash} মুছুন</button>
                         </div>
                       </article>
                     `;
@@ -1694,6 +1738,7 @@
     $("lang-toggle").addEventListener("click", () => {
       state.lang = state.lang === "bn" ? "en" : "bn";
       applyLanguage();
+      closeAdmMobileMenu();
     });
     $("theme-toggle").addEventListener("click", () => {
       state.theme = state.theme === "dark" ? "light" : "dark";
@@ -1707,8 +1752,34 @@
       if ($("lbl-cu-roll")) $("lbl-cu-roll").textContent = isBn ? "আইডি / রোল" : "ID / Roll";
       if ($("btn-cu-submit")) $("btn-cu-submit").textContent = isBn ? "নতুন অ্যাকাউন্ট তৈরি করুন" : "Create Account";
 
-      applyTheme();
+      applyTheme(true);
+      closeAdmMobileMenu();
     });
+    if ($("adm-mobile-theme-btn")) {
+      $("adm-mobile-theme-btn").addEventListener("click", () => {
+        state.theme = state.theme === "dark" ? "light" : "dark";
+        applyTheme(true);
+      });
+    }
+    if ($("adm-mobile-menu-btn") && $("adm-topbar-actions")) {
+      $("adm-mobile-menu-btn").addEventListener("click", (e) => {
+        e.stopPropagation();
+        const open = $("adm-topbar-actions").classList.toggle("menu-open");
+        $("adm-mobile-menu-btn").setAttribute("aria-expanded", String(open));
+      });
+      document.addEventListener("click", (e) => {
+        if (
+          $("adm-topbar-actions").classList.contains("menu-open") &&
+          !$("adm-topbar-actions").contains(e.target) &&
+          !$("adm-mobile-menu-btn").contains(e.target)
+        ) {
+          closeAdmMobileMenu();
+        }
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeAdmMobileMenu();
+      });
+    }
     document.querySelectorAll("[data-atab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.atab));
     });
@@ -1737,6 +1808,7 @@
     });
 
     $("admin-logout-btn").addEventListener("click", async () => {
+      closeAdmMobileMenu();
       try {
         await api("/api/auth/logout", { method: "POST" });
       } catch (e) {}
@@ -1747,6 +1819,7 @@
       state.selectedStudentDetail = null;
       state.notices = [];
       localStorage.removeItem("ft_admin_token");
+      document.documentElement.classList.remove("ft-adm-has-token");
       if ($("student-inspector")) $("student-inspector").classList.add("hidden");
       if ($("batch-summary-wrap")) $("batch-summary-wrap").innerHTML = "";
       if ($("batch-summary-meta")) $("batch-summary-meta").textContent = "";
@@ -2620,11 +2693,15 @@
       } catch (e) {
         if (e && e.status === 401) {
           localStorage.removeItem("ft_admin_token");
+          document.documentElement.classList.remove("ft-adm-has-token");
           state.token = "";
         } else {
+          document.documentElement.classList.remove("ft-adm-has-token");
           showToast(state.lang === "bn" ? "সার্ভারের সাথে সংযোগ পাওয়া যায়নি (অফলাইন)" : "Server unreachable (offline)");
         }
       }
+    } else {
+      document.documentElement.classList.remove("ft-adm-has-token");
     }
     setInterval(() => {
       if (state.token && document.visibilityState === "visible") {

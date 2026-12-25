@@ -1,24 +1,62 @@
 {
+  "id": "/",
   "name": "First Takbir 40 Days",
   "short_name": "First Takbir",
   "description": "40-Day Takbir-e-Ula & 4-Month Daily Muhasaba Tracker",
+  "lang": "bn",
+  "dir": "ltr",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#f7f8f5",
   "theme_color": "#0f6b4e",
+  "categories": ["education", "lifestyle", "productivity"],
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
     },
     {
       "src": "/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "তাকবীরে উলা (৪০ দিন)",
+      "short_name": "৪০ দিন",
+      "url": "/#takbir",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "দৈনিক আমল (৪ মাস)",
+      "short_name": "আমল",
+      "url": "/#checklist",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "কুরআন ও কায়দা",
+      "short_name": "কুরআন",
+      "url": "/#quran",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
     }
   ]
 }
