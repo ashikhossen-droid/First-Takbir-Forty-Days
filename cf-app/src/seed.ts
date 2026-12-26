@@ -630,7 +630,6 @@ const STUDENT_SEED_HASH =
 	"1f2e3d4c5b6a798897a6b5c4d3e2f100$759554443cb9e0c4e08d7c8adc157dac769b06fce2ab23b3157a292d9fc6ce23";
 
 let seededDone = false;
-let seededPromise: Promise<void> | null = null;
 
 async function ensureCleanDuaSeedRows(db: D1Database): Promise<void> {
 	await db.batch(
@@ -1007,62 +1006,46 @@ async function runSeed(db: D1Database): Promise<void> {
 }
 
 export async function ensureSeeded(db: D1Database): Promise<void> {
-	if (seededDone) return;
-	if (!seededPromise) {
-		seededPromise = runSeed(db).catch((err) => {
-			seededPromise = null;
-			throw err;
-		});
+	if (!seededDone) {
+		await runSeed(db);
 	}
-	await seededPromise;
 	await ensureSyllabusSeeded(db);
 }
 
 let syllabusSeedDone = false;
-let syllabusSeedPromise: Promise<void> | null = null;
 
 async function ensureSyllabusSeeded(db: D1Database): Promise<void> {
 	if (syllabusSeedDone) return;
-	if (!syllabusSeedPromise) {
-		syllabusSeedPromise = (async () => {
-			try {
-				await db.prepare("ALTER TABLE syllabus_items ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1").run();
-			} catch {
-				// Column already exists
-			}
-			const [row, v2Row] = await Promise.all([
-				db.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items").first<{ cnt: number }>(),
-				db
-					.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items WHERE folder_name LIKE '15ক.%'")
-					.first<{ cnt: number }>(),
-			]);
-			if (((row?.cnt ?? 0) === 0 || (v2Row?.cnt ?? 0) === 0) && SYLLABUS_SEED_ROWS.length > 0) {
-				if ((row?.cnt ?? 0) > 0) {
-					await db.prepare("DELETE FROM syllabus_items WHERE created_by IS NULL").run();
-				}
-				const now = nowBdIso();
-				const stmt = db.prepare(
-					"INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?)",
-				);
-				for (let i = 0; i < SYLLABUS_SEED_ROWS.length; i += 50) {
-					const chunk = SYLLABUS_SEED_ROWS.slice(i, i + 50);
-					await db.batch(
-						chunk.map((r) => stmt.bind(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], now)),
-					);
-				}
-			}
-			syllabusSeedDone = true;
-		})().catch((err) => {
-			syllabusSeedPromise = null;
-			throw err;
-		});
+	try {
+		await db.prepare("ALTER TABLE syllabus_items ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 1").run();
+	} catch {
+		// Column already exists
 	}
-	await syllabusSeedPromise;
+	const [row, v2Row] = await Promise.all([
+		db.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items").first<{ cnt: number }>(),
+		db
+			.prepare("SELECT COUNT(*) AS cnt FROM syllabus_items WHERE folder_name LIKE '15ক.%'")
+			.first<{ cnt: number }>(),
+	]);
+	if (((row?.cnt ?? 0) === 0 || (v2Row?.cnt ?? 0) === 0) && SYLLABUS_SEED_ROWS.length > 0) {
+		if ((row?.cnt ?? 0) > 0) {
+			await db.prepare("DELETE FROM syllabus_items WHERE created_by IS NULL").run();
+		}
+		const now = nowBdIso();
+		const stmt = db.prepare(
+			"INSERT INTO syllabus_items (division, folder_serial, folder_name, part_no, title_bn, title_en, summary_bn, pdf_path, page_range, is_locked, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?)",
+		);
+		for (let i = 0; i < SYLLABUS_SEED_ROWS.length; i += 50) {
+			const chunk = SYLLABUS_SEED_ROWS.slice(i, i + 50);
+			await db.batch(
+				chunk.map((r) => stmt.bind(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], now)),
+			);
+		}
+	}
+	syllabusSeedDone = true;
 }
 
 export function resetSeedCache(): void {
 	seededDone = false;
-	seededPromise = null;
 	syllabusSeedDone = false;
-	syllabusSeedPromise = null;
 }

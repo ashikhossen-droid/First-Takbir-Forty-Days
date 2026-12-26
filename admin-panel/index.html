@@ -21,17 +21,17 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="admin.css" />
 </head>
 <body>
-  <div class="institute-strip" style="background:linear-gradient(90deg,#0a523b,#0f6b4e); color:#fff; padding:6px 14px; font-size:0.82rem;">
-    <div style="max-width:1240px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-      <div style="display:flex; align-items:center; gap:8px; font-weight:600;">
+  <div class="institute-strip">
+    <div class="institute-strip-inner">
+      <div class="institute-strip-brand">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5Z"/><path d="M2 17l10 5 10-5"/></svg>
         <span id="adm-institute-name">আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট</span>
       </div>
-      <span id="adm-institute-tagline" style="opacity:0.95;">নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি</span>
+      <span id="adm-institute-tagline" class="institute-strip-tagline">নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি</span>
     </div>
   </div>
   <header class="topbar">
@@ -83,7 +83,12 @@
         </div>
         <div class="field">
           <label for="admin-password" id="lbl-admin-pass">পাসওয়ার্ড</label>
-          <input class="input" id="admin-password" type="password" required placeholder="••••••" autocomplete="current-password" />
+          <div class="pw-wrap">
+            <input class="input" id="admin-password" type="password" required placeholder="••••••" autocomplete="current-password" />
+            <button type="button" class="pw-toggle-btn" data-toggle-adm-pw="admin-password" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <p class="pill warn hidden" id="admin-login-err"></p>
         <p class="pill success hidden" id="admin-login-ok"></p>
@@ -116,7 +121,12 @@
         </div>
         <div class="field">
           <label for="adm-forgot-pw" id="lbl-adm-forgot-pw">নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
-          <input class="input" id="adm-forgot-pw" type="password" minlength="4" required />
+          <div class="pw-wrap">
+            <input class="input" id="adm-forgot-pw" type="password" minlength="4" required />
+            <button type="button" class="pw-toggle-btn" data-toggle-adm-pw="adm-forgot-pw" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <p class="pill warn hidden" id="adm-forgot-err"></p>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -226,7 +236,7 @@
             </select>
           </div>
           <button type="submit" class="btn btn-primary" id="btn-start-att-session">পিন চালু / পরিবর্তন করুন</button>
-          <button type="button" class="btn btn-sm" id="btn-close-att-session" style="border-color:var(--status-danger); color:var(--status-danger);">🔒 সেশন বন্ধ করুন</button>
+          <button type="button" class="btn btn-sm" id="btn-close-att-session" style="border-color:var(--status-danger); color:var(--status-danger);"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> সেশন বন্ধ করুন</button>
           <button type="button" class="btn btn-sm" id="btn-auto-att-mode">অটো হাজিরা (উন্মুক্ত)</button>
         </form>
         <form id="att-policy-form" class="card card-sm stack-sm" style="background:var(--bg-subtle);">
@@ -263,9 +273,9 @@
               <label for="att-policy-ip" id="lbl-att-policy-ip">অনুমোদিত ক্লাসরুম ওয়াই-ফাই / IP (ঐচ্ছিক, কমা দিয়ে একাধিক)</label>
               <input class="input" id="att-policy-ip" type="text" placeholder="যেমন: 103.45.12.8" />
             </div>
-            <button type="button" class="btn btn-sm" id="btn-att-use-my-gps">📍 বর্তমান লোকেশন নিন</button>
-            <button type="button" class="btn btn-sm" id="btn-att-clear-gps">✕ লোকেশন মুছুন</button>
-            <button type="button" class="btn btn-sm" id="btn-att-use-my-ip">🌐 বর্তমান IP বসান</button>
+            <button type="button" class="btn btn-sm" id="btn-att-use-my-gps"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg> বর্তমান লোকেশন নিন</button>
+            <button type="button" class="btn btn-sm" id="btn-att-clear-gps"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> লোকেশন মুছুন</button>
+            <button type="button" class="btn btn-sm" id="btn-att-use-my-ip"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> বর্তমান IP বসান</button>
             <button type="submit" class="btn btn-gold btn-sm" id="btn-save-att-policy">নিয়ন্ত্রণ সেভ করুন</button>
           </div>
           <small class="brand-subtitle" id="lbl-att-policy-hint">টিপস: শিক্ষার্থীরা ১০০–২০০ মিটার দূরে থাকলে GPS সীমানা ৩০–৫০ মিটার রাখুন এবং প্রতি ক্লাসে ১০ মিনিটের নতুন পিন দিন।</small>
@@ -287,7 +297,12 @@
           </div>
           <div class="field">
             <label for="cu-password" id="lbl-cu-pw">পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
-            <input class="input" id="cu-password" type="password" required minlength="4" placeholder="••••••" />
+            <div class="pw-wrap">
+              <input class="input" id="cu-password" type="password" required minlength="4" placeholder="••••••" />
+              <button type="button" class="pw-toggle-btn" data-toggle-adm-pw="cu-password" aria-label="Show password">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
           </div>
           <div class="field">
             <label for="cu-role" id="lbl-cu-role">ভূমিকা (Role)</label>
@@ -403,10 +418,10 @@
             <h2 style="margin:0; font-size:1.15rem;" id="inspector-title"></h2>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm" id="btn-adm-reset-device">📱 ডিভাইস রিসেট</button>
+            <button type="button" class="btn btn-sm" id="btn-adm-reset-device"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> ডিভাইস রিসেট</button>
             <button type="button" class="btn btn-sm" id="btn-adm-reset-data" style="border-color:var(--accent-gold); color:var(--accent-gold);">ডেটা রিসেট করুন</button>
             <button type="button" class="btn btn-sm" id="btn-adm-delete-student" style="border-color:var(--status-danger); color:var(--status-danger);">শিক্ষার্থী মুছুন</button>
-            <button type="button" class="btn btn-sm" id="close-inspector-btn">✕ বন্ধ করুন</button>
+            <button type="button" class="btn btn-sm" id="close-inspector-btn"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> বন্ধ করুন</button>
           </div>
         </div>
         <div id="inspector-meta" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
@@ -625,8 +640,8 @@
             <button type="button" class="btn btn-sm" id="adm-div-subtab-alim">আলেম বিভাগ (পর্ব ও স্লাইড)</button>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm btn-primary" id="adm-syl-unlock-all">🔓 সব আনলক করুন</button>
-            <button type="button" class="btn btn-sm" id="adm-syl-lock-all">🔒 সব লক করুন</button>
+            <button type="button" class="btn btn-sm btn-primary" id="adm-syl-unlock-all"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg> সব আনলক করুন</button>
+            <button type="button" class="btn btn-sm" id="adm-syl-lock-all"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> সব লক করুন</button>
           </div>
         </div>
 
@@ -816,12 +831,36 @@
     </footer>
   </main>
 
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="adm-mobile-bottom-nav hidden no-print" id="adm-mobile-nav" aria-label="Mobile Admin Navigation">
+    <button type="button" class="adm-mobile-nav-btn active" data-atab="overview">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+      <span>ড্যাশবোর্ড</span>
+    </button>
+    <button type="button" class="adm-mobile-nav-btn" data-atab="students">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>শিক্ষার্থী</span>
+    </button>
+    <button type="button" class="adm-mobile-nav-btn" data-atab="resources">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+      <span>পিডিএফ</span>
+    </button>
+    <button type="button" class="adm-mobile-nav-btn" data-atab="divisions">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span>বিভাগ</span>
+    </button>
+    <button type="button" class="adm-mobile-nav-btn" data-atab="qa">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      <span>প্রশ্নোত্তর</span>
+    </button>
+  </nav>
+
   <!-- Admin Profile Modal -->
-  <div id="adm-profile-modal" class="hidden" style="position:fixed; inset:0; z-index:95; background:rgba(0,0,0,0.55); display:grid; place-items:center; padding:16px; overflow-y:auto;" role="dialog" aria-modal="true" aria-labelledby="adm-profile-modal-title">
+  <div id="adm-profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="adm-profile-modal-title">
     <div class="card stack-md" style="max-width:480px; width:100%; max-height:92vh; overflow-y:auto;">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
         <h3 style="margin:0;" id="adm-profile-modal-title">অ্যাডমিন / স্কলার প্রোফাইল ও পাসওয়ার্ড</h3>
-        <button type="button" class="btn btn-sm" id="adm-close-profile-modal" aria-label="Close profile">✕</button>
+        <button type="button" class="btn btn-sm" id="adm-close-profile-modal" aria-label="Close profile"><svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
       </div>
       <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
         <div id="adm-prof-preview-circle" style="width:72px; height:72px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--accent-primary); color:#fff; font-size:1.5rem; font-weight:700; border:2px solid var(--border-hairline); flex-shrink:0;"></div>
@@ -849,11 +888,21 @@
         <strong id="lbl-adm-prof-pw-h">পাসওয়ার্ড পরিবর্তন</strong>
         <div class="field">
           <label for="adm-prof-cur-pw" id="lbl-adm-prof-cur-pw">বর্তমান পাসওয়ার্ড</label>
-          <input class="input" id="adm-prof-cur-pw" type="password" required />
+          <div class="pw-wrap">
+            <input class="input" id="adm-prof-cur-pw" type="password" required />
+            <button type="button" class="pw-toggle-btn" data-toggle-adm-pw="adm-prof-cur-pw" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <div class="field">
           <label for="adm-prof-new-pw" id="lbl-adm-prof-new-pw">নতুন পাসওয়ার্ড (কমপক্ষে ৪ অক্ষর)</label>
-          <input class="input" id="adm-prof-new-pw" type="password" required minlength="4" />
+          <div class="pw-wrap">
+            <input class="input" id="adm-prof-new-pw" type="password" required minlength="4" />
+            <button type="button" class="pw-toggle-btn" data-toggle-adm-pw="adm-prof-new-pw" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <button type="submit" class="btn btn-gold" id="btn-adm-prof-pw-save">নতুন পাসওয়ার্ড সংরক্ষণ</button>
       </form>

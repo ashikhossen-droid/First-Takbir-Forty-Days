@@ -169,6 +169,13 @@
     device: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
     wifi: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
     close: `<svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
+    check: `<svg class="inline-svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
+    layers: `<svg class="inline-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`,
+    users: `<svg class="inline-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+    flame: `<svg class="inline-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
+    help: `<svg class="inline-svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+    eye: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    eyeOff: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`,
   };
 
   function setAdmTabText(id, label) {
@@ -294,7 +301,7 @@
       thRow.innerHTML = headers.map((h) => `<th>${h}</th>`).join("");
     }
 
-    $("close-inspector-btn").textContent = bn ? "✕ বন্ধ করুন" : "✕ Close";
+    $("close-inspector-btn").innerHTML = `${ADM_ICONS.close} ${bn ? "বন্ধ করুন" : "Close"}`;
     $("lbl-send-fb").textContent = bn ? "শিক্ষার্থীকে ব্যক্তিগত পরামর্শ / ফিডব্যাক পাঠান" : "Send Personal Feedback to Student";
     $("fb-message").placeholder = bn ? "মাশাআল্লাহ! তাকবীরে উলায় আরও যত্নশীল হোন..." : "MashaAllah! Keep striving for First Takbir...";
     $("btn-send-fb").textContent = bn ? "পাঠান" : "Send";
@@ -345,6 +352,15 @@
     if ($("btn-att-use-my-ip")) $("btn-att-use-my-ip").innerHTML = `${ADM_ICONS.wifi} ${bn ? "বর্তমান IP বসান" : "Use Current IP"}`;
     if ($("btn-save-att-policy")) $("btn-save-att-policy").textContent = bn ? "নিয়ন্ত্রণ সেভ করুন" : "Save Restrictions";
     if ($("btn-close-att-session")) $("btn-close-att-session").innerHTML = `${ADM_ICONS.lock} ${bn ? "সেশন বন্ধ করুন" : "Close Session"}`;
+    if ($("adm-syl-unlock-all")) $("adm-syl-unlock-all").innerHTML = `${ADM_ICONS.unlock} ${bn ? "সব আনলক করুন" : "Unlock All"}`;
+    if ($("adm-syl-lock-all")) $("adm-syl-lock-all").innerHTML = `${ADM_ICONS.lock} ${bn ? "সব লক করুন" : "Lock All"}`;
+    const mobLabels = bn
+      ? { overview: "ড্যাশবোর্ড", students: "শিক্ষার্থী", resources: "পিডিএফ", divisions: "বিভাগ", qa: "প্রশ্নোত্তর" }
+      : { overview: "Dashboard", students: "Students", resources: "Resources", divisions: "Divisions", qa: "Q&A" };
+    Object.entries(mobLabels).forEach(([key, label]) => {
+      const mBtn = document.querySelector(`#adm-mobile-nav [data-atab="${key}"] span`);
+      if (mBtn) mBtn.textContent = label;
+    });
     if ($("lbl-att-duration")) $("lbl-att-duration").textContent = bn ? "পিনের মেয়াদ (সময়সীমা)" : "PIN Expiry";
     if ($("lbl-att-policy-hint")) $("lbl-att-policy-hint").textContent = bn ? "টিপস: শিক্ষার্থীরা ১০০–২০০ মিটার দূরে থাকলে GPS সীমানা ৩০–৫০ মিটার রাখুন এবং প্রতি ক্লাসে ১০ মিনিটের নতুন পিন দিন।" : "Tip: If dorms are 100–200m away, set GPS radius to 30–50m and use a 10-min rotating PIN.";
     $("btn-adm-save-prayer").textContent = bn ? "সালাত সংরক্ষণ / সংশোধন করুন" : "Save / Override Prayer";
@@ -401,17 +417,20 @@
     const s = state.summary || {};
     const bn = state.lang === "bn";
     const cards = [
-      { label: bn ? "মোট ব্যাচ" : "Total Batches", val: s.total_batches || 0 },
-      { label: bn ? "মোট শিক্ষার্থী" : "Total Students", val: s.total_students || 0 },
-      { label: bn ? "মোট তাকবীরে উলা" : "Total First Takbirs", val: s.total_takbir_logs || 0 },
-      { label: bn ? "অমীমাংসিত প্রশ্ন" : "Pending Q&A", val: s.unanswered_qa || 0 },
+      { label: bn ? "মোট ব্যাচ" : "Total Batches", val: s.total_batches || 0, icon: ADM_ICONS.layers, tone: "" },
+      { label: bn ? "মোট শিক্ষার্থী" : "Total Students", val: s.total_students || 0, icon: ADM_ICONS.users, tone: "" },
+      { label: bn ? "মোট তাকবীরে উলা" : "Total First Takbirs", val: s.total_takbir_logs || 0, icon: ADM_ICONS.flame, tone: "gold" },
+      { label: bn ? "অমীমাংসিত প্রশ্ন" : "Pending Q&A", val: s.unanswered_qa || 0, icon: ADM_ICONS.help, tone: (s.unanswered_qa || 0) > 0 ? "warn" : "" },
     ];
     $("summary-cards").innerHTML = cards
       .map(
         (c) => `
-      <div class="card card-sm stack-sm">
-        <span class="brand-subtitle">${c.label}</span>
-        <strong style="font-size:1.6rem;">${c.val}</strong>
+      <div class="card adm-kpi-card ${c.tone}">
+        <div class="adm-kpi-head">
+          <span class="adm-kpi-label">${c.label}</span>
+          <span class="adm-kpi-icon">${c.icon}</span>
+        </div>
+        <strong class="adm-kpi-value">${c.val}</strong>
       </div>`
       )
       .join("");
@@ -725,8 +744,8 @@
           const isDone = !!(log && log.completed);
           if (isDone) doneCnt += 1;
           const badge = isDone
-            ? `<span class="pill success" style="padding:2px 8px; font-size:0.75rem;">${bn ? "✓ করেছে" : "✓ Done"}</span>`
-            : `<span class="pill warn" style="padding:2px 8px; font-size:0.75rem;">${bn ? "✕ করেনি" : "✕ Not Done"}</span>`;
+            ? `<span class="pill success" style="padding:2px 8px; font-size:0.75rem;">${ADM_ICONS.check} ${bn ? "করেছে" : "Done"}</span>`
+            : `<span class="pill warn" style="padding:2px 8px; font-size:0.75rem;">${ADM_ICONS.close} ${bn ? "করেনি" : "Not Done"}</span>`;
           return `<tr>
             <td><strong>${item.id}</strong></td>
             <td>${escapeHtml(bn ? item.title_bn : item.title_en)}</td>
@@ -925,7 +944,7 @@
       <article class="card card-sm stack-sm">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
           <strong>${escapeHtml(q.title)}</strong>
-          ${q.scholar_verified ? `<span class="pill success">✓ ${bn ? "স্কলার যাচাইকৃত" : "Scholar Verified"}</span>` : `<span class="pill warn">${bn ? "উত্তরের অপেক্ষায়" : "Needs Review"}</span>`}
+          ${q.scholar_verified ? `<span class="pill success">${ADM_ICONS.check} ${bn ? "স্কলার যাচাইকৃত" : "Scholar Verified"}</span>` : `<span class="pill warn">${bn ? "উত্তরের অপেক্ষায়" : "Needs Review"}</span>`}
         </div>
         <p style="margin:0;">${escapeHtml(q.question_text)}</p>
         <small class="brand-subtitle">${escapeHtml(q.student_name)} (${bn ? "রোল" : "Roll"}: ${escapeHtml(q.student_roll)}) • ${escapeHtml(q.batch_name)}</small>
@@ -1070,8 +1089,8 @@
            <tbody>${rows
              .map(
                (r) => {
-                 const distTxt = r.check_in_distance_m !== null && r.check_in_distance_m !== undefined ? ` • 📍${Math.round(Number(r.check_in_distance_m))}m` : "";
-                 const devTxt = r.device_id ? ` • 📱${escapeHtml(String(r.device_id).slice(0, 8))}` : "";
+                 const distTxt = r.check_in_distance_m !== null && r.check_in_distance_m !== undefined ? ` • ${ADM_ICONS.pin} ${Math.round(Number(r.check_in_distance_m))}m` : "";
+                 const devTxt = r.device_id ? ` • ${ADM_ICONS.device} ${escapeHtml(String(r.device_id).slice(0, 8))}` : "";
                  return `<tr>
                  <td><strong>${escapeHtml(r.student_name)}</strong> (${escapeHtml(r.student_roll)})</td>
                  <td>${escapeHtml(r.batch_name)}</td>
@@ -1113,8 +1132,8 @@
             const cnt = Number((st.checklist_by_item && st.checklist_by_item[String(it.id)]) || 0);
             if (isSingleDay) {
               return cnt > 0
-                ? `<td style="text-align:center; color:var(--accent-primary); font-weight:700; padding:3px;">✓</td>`
-                : `<td style="text-align:center; color:var(--status-danger); opacity:0.65; padding:3px;">✕</td>`;
+                ? `<td style="text-align:center; color:var(--accent-primary); font-weight:700; padding:3px;">${ADM_ICONS.check}</td>`
+                : `<td style="text-align:center; color:var(--status-danger); opacity:0.65; padding:3px;">${ADM_ICONS.close}</td>`;
             }
             const okRatio = cnt >= d.total_days;
             return `<td style="text-align:center; padding:3px; font-size:0.72rem; font-weight:${cnt > 0 ? "600" : "400"}; color:${okRatio ? "var(--accent-primary)" : cnt > 0 ? "var(--accent-gold)" : "var(--text-muted)"};">${cnt}</td>`;
@@ -1229,6 +1248,7 @@
 
     $("admin-login-view").classList.add("hidden");
     $("admin-app-view").classList.remove("hidden");
+    if ($("adm-mobile-nav")) $("adm-mobile-nav").classList.remove("hidden");
     $("admin-logout-btn").classList.remove("hidden");
     $("admin-live-pill").classList.remove("hidden");
     if ($("adm-profile-open-btn")) {
@@ -1284,11 +1304,11 @@
     const batches = state.batches || [];
     const allChipActive = un.includes(0);
     const chips = [
-      `<button type="button" class="btn btn-sm ${allChipActive ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="0" data-adm-chip-next="${allChipActive ? 1 : 0}">${allChipActive ? "✓ " : ""}সব ব্যাচ</button>`,
+      `<button type="button" class="btn btn-sm ${allChipActive ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="0" data-adm-chip-next="${allChipActive ? 1 : 0}">${allChipActive ? ADM_ICONS.check + " " : ""}সব ব্যাচ</button>`,
       ...batches.map((b) => {
         const active = isItemUnlockedForBatch(it, b.id);
         const shortName = escapeHtml(b.name.split(" ")[0]);
-        return `<button type="button" class="btn btn-sm ${active ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="${b.id}" data-adm-chip-next="${active ? 1 : 0}">${active ? "✓ " : ""}${shortName}</button>`;
+        return `<button type="button" class="btn btn-sm ${active ? "btn-primary" : ""}" style="padding:2px 7px; font-size:0.75rem;" data-adm-batch-chip="${it.id}" data-adm-chip-bid="${b.id}" data-adm-chip-next="${active ? 1 : 0}">${active ? ADM_ICONS.check + " " : ""}${shortName}</button>`;
       }),
     ];
     return `<div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:4px; align-items:center;"><small class="brand-subtitle">ব্যাচ:</small>${chips.join("")}</div>`;
@@ -1688,14 +1708,14 @@
           return `
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--border-hairline); border-radius:8px;">
               <div>
-                <span class="pill ${locked ? "warn" : "success"}">${locked ? "🔒 লকড" : "🔓 আনলকড"}</span>
+                <span class="pill ${locked ? "warn" : "success"}">${locked ? `${ADM_ICONS.lock} লকড` : `${ADM_ICONS.unlock} আনলকড`}</span>
                 <span class="pill" style="margin-left:4px;">${it.division === "alim" ? (isBn ? "আলেম" : "Alim") : (isBn ? "জেনারেল" : "General")}</span>
                 <strong style="margin-left:6px;">${escapeHtml(it.folder_name)} — Part ${it.part_no}: ${escapeHtml(it.title_bn)}</strong>
                 ${it.page_range ? `<span class="brand-subtitle"> (${escapeHtml(it.page_range)})</span>` : ""}
               </div>
               <div style="display:flex; gap:6px;">
-                <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-custom-lock="${it.id}" data-adm-custom-next="${locked ? 0 : 1}">${locked ? "🔓 আনলক" : "🔒 লক"}</button>
-                <button type="button" class="btn btn-sm" data-del-syl="${it.id}">🗑 মুছুন</button>
+                <button type="button" class="btn btn-sm ${locked ? "btn-primary" : ""}" data-adm-custom-lock="${it.id}" data-adm-custom-next="${locked ? 0 : 1}">${locked ? `${ADM_ICONS.unlock} আনলক` : `${ADM_ICONS.lock} লক`}</button>
+                <button type="button" class="btn btn-sm" data-del-syl="${it.id}">${ADM_ICONS.trash} মুছুন</button>
               </div>
             </div>
           `;
@@ -1727,9 +1747,14 @@
       document.querySelectorAll(`[data-atab="${name}"]`).forEach((b) => {
         const active = name === tabName;
         b.classList.toggle("active", active);
-        b.setAttribute("aria-selected", active ? "true" : "false");
+        if (b.getAttribute("role") === "tab") {
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        }
       });
     });
+    if (window.innerWidth <= 760) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   function bindEvents() {
@@ -1783,6 +1808,16 @@
     document.querySelectorAll("[data-atab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.atab));
     });
+    document.querySelectorAll("[data-toggle-adm-pw]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inp = $(btn.dataset.toggleAdmPw);
+        if (!inp) return;
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        btn.innerHTML = show ? ADM_ICONS.eyeOff : ADM_ICONS.eye;
+        btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      });
+    });
 
     $("admin-login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1825,6 +1860,7 @@
       if ($("batch-summary-meta")) $("batch-summary-meta").textContent = "";
       $("admin-login-view").classList.remove("hidden");
       $("admin-app-view").classList.add("hidden");
+      if ($("adm-mobile-nav")) $("adm-mobile-nav").classList.add("hidden");
       $("admin-logout-btn").classList.add("hidden");
       $("admin-live-pill").classList.add("hidden");
       if ($("adm-profile-open-btn")) {

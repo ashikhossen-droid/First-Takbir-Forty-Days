@@ -115,8 +115,8 @@ body {
   min-height: 100dvh;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: "Hind Siliguri", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  line-height: 1.55;
+  font-family: "Noto Sans Bengali", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  line-height: 1.6;
   font-variant-numeric: tabular-nums;
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
@@ -590,18 +590,100 @@ textarea {
 .kpi-card {
   position: relative;
   overflow: hidden;
-  border-top: 3px solid var(--accent-primary);
 }
 
-.kpi-card.kpi-gold {
-  border-top-color: var(--accent-gold);
+.kpi-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--accent-primary);
+}
+
+.kpi-card.kpi-gold::before {
+  background: var(--accent-gold);
 }
 
 .kpi-value {
-  font-size: 1.55rem;
+  font-size: 1.6rem;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 480px;
+  position: relative;
+  overflow: hidden;
+  box-shadow: var(--shadow-elevated);
+}
+
+.auth-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-gold));
+}
+
+.pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pw-wrap .input {
+  padding-right: 46px;
+}
+
+.pw-toggle-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.pw-toggle-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.student-banner-card {
+  background: linear-gradient(135deg, var(--bg-surface) 0%, color-mix(in srgb, var(--accent-primary-soft) 55%, var(--bg-surface)) 100%);
+}
+
+.day-scroll-btn {
+  min-width: 38px;
+  min-height: 44px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(13, 20, 18, 0.56);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
 }
 
 .card-sm {

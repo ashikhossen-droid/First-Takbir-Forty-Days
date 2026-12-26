@@ -33,7 +33,7 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -98,7 +98,7 @@
 
   <!-- Auth View -->
   <div id="auth-view" class="auth-wrapper" role="region" aria-label="Authentication">
-    <section class="card auth-card stack-md" aria-label="Authentication" style="border-top:3px solid var(--accent-primary); box-shadow:0 10px 28px rgba(19, 32, 27, 0.06);">
+    <section class="card auth-card stack-md" aria-label="Authentication">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="pill success" id="lbl-auth-sec-pill">নিরাপদ ও যাচাইকৃত অ্যাকাউন্ট</span>
         <span class="brand-subtitle" id="lbl-auth-sec-sub">৪০ দিন তাকবীরে উলা ও মুহাসাবা</span>
@@ -116,7 +116,12 @@
         </div>
         <div class="field">
           <label for="login-password" id="lbl-login-password">পাসওয়ার্ড / পিন</label>
-          <input class="input" id="login-password" type="password" required placeholder="••••••" />
+          <div class="pw-wrap">
+            <input class="input" id="login-password" type="password" required placeholder="••••••" autocomplete="current-password" />
+            <button type="button" class="pw-toggle-btn" data-toggle-pw="login-password" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <p class="pill warn hidden" id="login-error"></p>
         <p class="pill success hidden" id="login-success"></p>
@@ -162,7 +167,12 @@
         </div>
         <div class="field">
           <label for="reg-password" id="lbl-reg-password">পাসওয়ার্ড / পিন</label>
-          <input class="input" id="reg-password" type="password" required minlength="4" />
+          <div class="pw-wrap">
+            <input class="input" id="reg-password" type="password" required minlength="4" autocomplete="new-password" />
+            <button type="button" class="pw-toggle-btn" data-toggle-pw="reg-password" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <p class="pill warn hidden" id="reg-error"></p>
         <button type="submit" class="btn btn-primary" id="btn-reg-submit">ভেরিফাই ও নিবন্ধন সম্পন্ন করুন</button>
@@ -191,7 +201,12 @@
         </div>
         <div class="field">
           <label for="forgot-new-password" id="lbl-forgot-pw">নতুন পাসওয়ার্ড / পিন (কমপক্ষে ৪ অক্ষর)</label>
-          <input class="input" id="forgot-new-password" type="password" required minlength="4" placeholder="••••••" />
+          <div class="pw-wrap">
+            <input class="input" id="forgot-new-password" type="password" required minlength="4" placeholder="••••••" autocomplete="new-password" />
+            <button type="button" class="pw-toggle-btn" data-toggle-pw="forgot-new-password" aria-label="Show password">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
         </div>
         <p class="pill warn hidden" id="forgot-error"></p>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -205,11 +220,14 @@
   <!-- Main Student App View -->
   <main id="app-view" class="container hidden">
     <!-- Auto Date & Next Prayer Banner -->
-    <section class="card card-sm stack-sm" style="margin-bottom: 16px;" id="student-banner">
+    <section class="card card-sm student-banner-card stack-sm" style="margin-bottom: 16px;" id="student-banner">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div>
-          <div style="font-weight:600; font-size:1.05rem;" id="user-greeting"></div>
-          <div class="brand-subtitle" id="auto-dates-line"></div>
+        <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 240px;">
+          <div id="banner-avatar-wrap" style="width:44px; height:44px; border-radius:50%; overflow:hidden; display:grid; place-items:center; background:var(--accent-primary-btn); color:#fff; font-size:1.1rem; font-weight:700; flex-shrink:0; box-shadow:0 2px 8px rgba(15,107,78,0.22);"></div>
+          <div style="min-width:0;">
+            <div style="font-weight:700; font-size:1.05rem; line-height:1.3;" id="user-greeting"></div>
+            <div class="brand-subtitle" id="auto-dates-line"></div>
+          </div>
         </div>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="pill gold" id="next-prayer-pill"></span>
@@ -336,7 +354,15 @@
           <h2 style="margin:0; font-size:1.1rem;" id="lbl-select-day40">দিন নির্বাচন করুন (১–৪০)</h2>
           <span class="pill" id="selected-day-label">Day 1</span>
         </div>
-        <div class="day-strip" id="day40-strip"></div>
+        <div class="day-strip-wrap">
+          <button type="button" class="btn btn-sm day-scroll-btn" id="day40-scroll-prev" aria-label="Scroll days left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div class="day-strip" id="day40-strip"></div>
+          <button type="button" class="btn btn-sm day-scroll-btn" id="day40-scroll-next" aria-label="Scroll days right">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
         <div class="stack-md" id="waqt-cards-container"></div>
       </section>
 
@@ -390,7 +416,15 @@
             <button type="button" class="btn btn-sm" id="btn-mode-grid">চারকোনা বক্স মোড</button>
           </div>
         </div>
-        <div class="day-strip" id="day30-strip"></div>
+        <div class="day-strip-wrap">
+          <button type="button" class="btn btn-sm day-scroll-btn" id="day30-scroll-prev" aria-label="Scroll month days left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div class="day-strip" id="day30-strip"></div>
+          <button type="button" class="btn btn-sm day-scroll-btn" id="day30-scroll-next" aria-label="Scroll month days right">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
           <span class="brand-subtitle" id="checklist-progress-label">0 / 25</span>
           <div class="progress-track" style="max-width:300px;"><div class="progress-fill" id="checklist-progress-bar" style="width:0%"></div></div>

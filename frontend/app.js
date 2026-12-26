@@ -2197,6 +2197,7 @@
     if (!state.user) return;
     const activeAvatar = state.pendingAvatarUrl !== undefined ? state.pendingAvatarUrl : (state.user.avatar_url || "");
     renderAvatarInto($("topbar-avatar-wrap"), state.user.avatar_url || "", state.user.name);
+    renderAvatarInto($("banner-avatar-wrap"), state.user.avatar_url || "", state.user.name);
     if ($("topbar-profile-label")) {
       const shortName = String(state.user.name || "").split(/\s+/)[0];
       $("topbar-profile-label").textContent = shortName || t("profileLabel");
@@ -3199,6 +3200,32 @@
   }
 
   function bindEvents() {
+    document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const inp = $(btn.dataset.togglePw);
+        if (!inp) return;
+        const show = inp.type === "password";
+        inp.type = show ? "text" : "password";
+        btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        btn.innerHTML = show
+          ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+          : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+      });
+    });
+
+    if ($("day40-scroll-prev") && $("day40-strip")) {
+      $("day40-scroll-prev").addEventListener("click", () => { $("day40-strip").scrollBy({ left: -240, behavior: "smooth" }); });
+    }
+    if ($("day40-scroll-next") && $("day40-strip")) {
+      $("day40-scroll-next").addEventListener("click", () => { $("day40-strip").scrollBy({ left: 240, behavior: "smooth" }); });
+    }
+    if ($("day30-scroll-prev") && $("day30-strip")) {
+      $("day30-scroll-prev").addEventListener("click", () => { $("day30-strip").scrollBy({ left: -240, behavior: "smooth" }); });
+    }
+    if ($("day30-scroll-next") && $("day30-strip")) {
+      $("day30-scroll-next").addEventListener("click", () => { $("day30-strip").scrollBy({ left: 240, behavior: "smooth" }); });
+    }
+
     $("lang-toggle").addEventListener("click", () => {
       state.lang = state.lang === "bn" ? "en" : "bn";
       applyLanguage();
