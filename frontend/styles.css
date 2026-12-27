@@ -727,6 +727,110 @@ textarea {
   gap: 12px;
 }
 
+.kpi-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.kpi-wide-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mobile-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.tahajjud-calc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.checklist-extras-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.islamic-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.islamic-calendar-grid > div {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.checklist-top-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.month-selector-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1 1 320px;
+}
+
+.month-pill-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui), color 150ms var(--ease-ui);
+}
+.month-pill-card strong {
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.month-pill-card span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.month-pill-card.active {
+  background: var(--accent-primary-btn);
+  border-color: var(--accent-primary-btn);
+  color: #ffffff;
+}
+.month-pill-card.active span {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.checklist-mode-group {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 960px) {
+  .checklist-extras-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 900px) {
   .grid-4 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -742,6 +846,53 @@ textarea {
   .grid-3,
   .grid-4 {
     grid-template-columns: 1fr;
+  }
+  .kpi-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpi-stats-grid .kpi-card {
+    padding: 10px 12px;
+    gap: 4px;
+  }
+  .kpi-stats-grid .kpi-value {
+    font-size: 1.22rem;
+  }
+  .kpi-card-wide-mobile {
+    grid-column: 1 / -1;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px !important;
+  }
+  .tahajjud-calc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .tahajjud-result-field {
+    grid-column: 1 / -1;
+  }
+  .checklist-mode-group {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mobile-pair-grid {
+    gap: 8px;
+  }
+  .month-selector-grid {
+    gap: 6px;
+  }
+  .month-pill-card {
+    padding: 5px 4px;
+    min-height: 42px;
+  }
+  .month-pill-card strong {
+    font-size: 0.78rem;
+  }
+  .month-pill-card span {
+    font-size: 0.68rem;
   }
 }
 
@@ -900,15 +1051,106 @@ textarea {
   color: #ffffff;
 }
 
-/* Prayer Waqt Cards */
+/* Prayer Waqt + Sunnah 3x2 Grid */
+.waqt-sunnah-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
 .prayer-card {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: 16px;
+  padding: 12px 14px;
   background: var(--bg-surface);
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.waqt-card-head,
+.prayer-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.waqt-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.waqt-title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.waqt-lock-pill {
+  padding: 2px 8px;
+  font-size: 0.7rem;
+}
+
+.waqt-time-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.waqt-time {
+  min-height: 34px;
+  width: auto;
+  padding: 4px 8px;
+  font-size: 0.85rem;
+}
+
+.waqt-card-checks {
+  display: flex;
   gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.waqt-card-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.waqt-desc {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.84rem;
+}
+
+.sunnah-checks-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.s12-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+.s12-item.checked {
+  background: var(--accent-primary-soft);
+  color: var(--accent-primary);
+  font-weight: 500;
 }
 
 .prayer-card.takbir-done {
@@ -919,17 +1161,17 @@ textarea {
 .status-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .chip-btn {
-  min-height: 40px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 5px 10px;
   border-radius: 999px;
   border: 1px solid var(--border-hairline);
   background: var(--bg-subtle);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 500;
 }
 
@@ -954,7 +1196,7 @@ textarea {
 /* Checklist Square Cards & Slide View */
 .checklist-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -962,13 +1204,26 @@ textarea {
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
-  padding: 16px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 220px;
+  gap: 8px;
+  min-height: 170px;
   transition: border-color 180ms var(--ease-ui), box-shadow 180ms var(--ease-ui), transform 160ms var(--ease-ui);
+}
+
+@media (max-width: 960px) {
+  .checklist-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+.square-box-title {
+  font-weight: 500;
+  font-size: 0.92rem;
+  line-height: 1.4;
 }
 
 .square-box:hover {
@@ -1012,34 +1267,147 @@ textarea {
   gap: 8px;
 }
 
+.analytics-card {
+  padding: 10px 14px;
+}
+
 .chart-bars {
   display: grid;
   grid-template-columns: repeat(40, minmax(4px, 1fr));
   gap: 3px;
   align-items: end;
-  height: 84px;
-  padding-top: 8px;
+  height: 42px;
+  padding-top: 4px;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .waqt-sunnah-grid {
+    gap: 8px;
+  }
+  .prayer-card {
+    padding: 9px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .waqt-title,
+  #lbl-sunnah12-title {
+    font-size: 0.88rem;
+  }
+  .waqt-time-lbl {
+    display: none;
+  }
+  .waqt-time {
+    min-height: 30px !important;
+    padding: 2px 4px !important;
+    font-size: 12px !important;
+    width: 84px;
+  }
+  .waqt-sunnah-grid .chip-btn {
+    min-height: 32px !important;
+    padding: 3px 6px;
+    font-size: 0.72rem;
+    border-radius: 7px;
+  }
+  .status-chips {
+    gap: 4px;
+  }
+  .waqt-card-checks {
+    gap: 6px 8px;
+    font-size: 0.74rem;
+  }
+  .waqt-card-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .waqt-desc {
+    min-height: 34px !important;
+    font-size: 14px !important;
+    padding: 4px 8px !important;
+  }
+  .save-waqt-btn {
+    min-height: 34px !important;
+    width: 100%;
+    font-size: 0.76rem;
+    padding: 4px 8px;
+  }
+  .sunnah-checks-grid {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .s12-item {
+    padding: 4px 6px;
+    font-size: 0.73rem;
+  }
+  #sunnah12-count {
+    font-size: 0.7rem;
+    padding: 2px 7px;
+  }
+  .checklist-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .square-box {
+    padding: 9px;
+    min-height: 142px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  .square-box-title {
+    font-size: 0.82rem;
+    line-height: 1.32;
+  }
+  .square-box .cat-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+  }
+  .square-box .pill {
+    font-size: 0.68rem;
+    padding: 2px 6px;
+  }
+  .square-box .yesno-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .square-box .yesno-btn {
+    min-height: 34px !important;
+    padding: 3px 4px;
+    font-size: 0.72rem;
+  }
+  .square-box .grid-desc {
+    min-height: 34px !important;
+    font-size: 13px !important;
+    padding: 4px 6px !important;
+  }
+  .square-box .grid-save-btn,
+  .square-box .btn-sm {
+    min-height: 34px !important;
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
 }
 
 @media (max-width: 480px) {
   .chart-bars {
     grid-template-columns: repeat(40, minmax(3px, 1fr));
     gap: 2px;
+    height: 36px;
   }
   .card {
-    padding: 14px;
+    padding: 12px;
+  }
+  .stack-lg {
+    gap: 14px;
   }
   .container {
-    padding: 14px 12px 96px;
-  }
-  .yesno-group {
-    grid-template-columns: 1fr;
+    padding: 12px 10px 92px;
   }
   .slide-stage {
-    padding: 16px;
+    padding: 14px;
   }
 }
 
@@ -1053,17 +1421,26 @@ textarea {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+  align-items: end;
 }
 @media (max-width: 640px) {
   .personal-goal-row {
-    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .personal-goal-row label {
+    font-size: 0.72rem;
+    line-height: 1.25;
+  }
+  .personal-goal-row .input {
+    min-height: 38px !important;
+    padding: 5px 8px !important;
   }
 }
 
 .chart-bar {
-  border-radius: 3px 3px 0 0;
+  border-radius: 2px 2px 0 0;
   background: var(--border-hairline);
-  min-height: 6px;
+  min-height: 4px;
   transition: height 200ms var(--ease-ui);
 }
 

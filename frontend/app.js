@@ -760,14 +760,14 @@
       const timeId = `wt_${state.selectedDay40}_${w.key}`;
       return `
         <div class="prayer-card ${existing.got_first_takbir ? "takbir-done" : ""} ${isLocked ? "locked" : ""}" data-waqt="${w.key}" data-locked="${isLocked ? "1" : "0"}">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <strong style="font-size:1.05rem;">${state.lang === "bn" ? w.bn : w.en}</strong>
-              ${isLocked ? `<span class="pill gold">${t("prayerLockedBadge")}</span>` : `<span class="brand-subtitle">${t("prayerLockHint")}</span>`}
+          <div class="waqt-card-head">
+            <div class="waqt-card-title-row">
+              <strong class="waqt-title">${state.lang === "bn" ? w.bn : w.en}</strong>
+              ${isLocked ? `<span class="pill gold waqt-lock-pill">${t("prayerLockedBadge")}</span>` : ""}
             </div>
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label for="${timeId}" class="brand-subtitle">${t("timeLabel")}</label>
-              <input id="${timeId}" type="time" class="input waqt-time" style="min-height:36px; width:auto;" value="${escapeHtml(existing.prayed_time || "")}" ${isLocked ? "disabled" : ""} />
+            <div class="waqt-time-wrap">
+              <label for="${timeId}" class="brand-subtitle waqt-time-lbl">${t("timeLabel")}</label>
+              <input id="${timeId}" type="time" class="input waqt-time" value="${escapeHtml(existing.prayed_time || "")}" ${isLocked ? "disabled" : ""} />
             </div>
           </div>
           <div class="status-chips">
@@ -777,18 +777,18 @@
               )
               .join("")}
           </div>
-          <div style="display:flex; gap:16px; flex-wrap:wrap;">
-            <label style="display:flex; align-items:center; gap:8px; cursor:${isLocked ? "not-allowed" : "pointer"};">
+          <div class="waqt-card-checks">
+            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "not-allowed" : "pointer"};">
               <input type="checkbox" class="waqt-dua" ${existing.dua_after ? "checked" : ""} ${isLocked ? "disabled" : ""} />
               <span>${t("duaAfterLabel")}</span>
             </label>
-            <label style="display:flex; align-items:center; gap:8px; cursor:${isLocked ? "not-allowed" : "pointer"};">
+            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "not-allowed" : "pointer"};">
               <input type="checkbox" class="waqt-kalima" ${existing.kalima_tasbih ? "checked" : ""} ${isLocked ? "disabled" : ""} />
               <span>${t("kalimaLabel")}</span>
             </label>
           </div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-start;">
-            <input type="text" class="input waqt-desc" style="flex:1; min-width:min(220px, 100%);" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(existing.description || "")}" ${isLocked ? "disabled" : ""} />
+          <div class="waqt-card-actions">
+            <input type="text" class="input waqt-desc" placeholder="${escapeHtml(t("notePlaceholder"))}" value="${escapeHtml(existing.description || "")}" ${isLocked ? "disabled" : ""} />
             <button type="button" class="btn btn-primary btn-sm save-waqt-btn" ${isLocked ? "disabled" : ""}>${isLocked ? t("lockedLabel") : t("submitLockBtn")}</button>
           </div>
         </div>
@@ -875,6 +875,7 @@
       { key: "dhuhr_2", rakah: 2, bn: "যোহরের পরে (২)", en: "After Dhuhr (2)" },
       { key: "maghrib_2", rakah: 2, bn: "মাগরিবের পরে (২)", en: "After Maghrib (2)" },
       { key: "isha_2", rakah: 2, bn: "এশার পরে (২)", en: "After Isha (2)" },
+      { key: "duha_2", rakah: 0, isDuha: true, bn: "সালাতুত দুহা (২–৮)", en: "Salatut Duha (2–8)" },
     ];
     const targetDate = selectedPrayerDate();
     if ($("fasting-stats-pill")) {
@@ -895,10 +896,13 @@
     } catch (e) { s12 = {}; }
 
     const total = slots.reduce((acc, s) => acc + (s12[s.key] ? s.rakah : 0), 0);
-    $("sunnah12-count").textContent = `${total} / 12`;
+    const duhaDone = !!s12.duha_2;
+    $("sunnah12-count").textContent = duhaDone
+      ? `${total}/12 • ${state.lang === "bn" ? "দুহা" : "Duha"}`
+      : `${total} / 12`;
     $("sunnah12-checks").innerHTML = slots
       .map(
-        (s) => `<label style="display:flex; align-items:center; gap:8px; cursor:pointer; padding:6px 10px; border-radius:8px; background:var(--bg-subtle);">
+        (s) => `<label class="s12-item ${s12[s.key] ? "checked" : ""}">
           <input type="checkbox" class="s12-chk" data-skey="${s.key}" ${s12[s.key] ? "checked" : ""} />
           <span>${state.lang === "bn" ? s.bn : s.en}</span>
         </label>`
@@ -940,7 +944,7 @@
     for (let d = 1; d <= 40; d++) {
       const cnt = state.prayerLogs.filter((r) => r.day_number === d && r.got_first_takbir === 1).length;
       if (cnt === 5) fullDays++;
-      const h = cnt === 0 ? 8 : Math.round((cnt / 5) * 76);
+      const h = cnt === 0 ? 4 : Math.round((cnt / 5) * 34);
       const cls = cnt === 5 ? "perfect" : cnt > 0 ? "filled" : "";
       bars.push(`<div class="chart-bar ${cls}" style="height:${h}px;" title="Day ${d}: ${cnt}/5"></div>`);
     }
@@ -1054,13 +1058,17 @@
   function renderChecklistTab() {
     const totalItems = state.checklistItems.length || 25;
     const completeThreshold = Math.max(1, Math.ceil(totalItems * 0.8));
-    // Month 1..4 selector
+    // Month 1..4 smart selector cards
     const ms = $("month-selector");
     ms.innerHTML = [1, 2, 3, 4]
-      .map(
-        (m) =>
-          `<button type="button" class="btn btn-sm ${state.selectedMonth === m ? "btn-primary" : ""}" data-month="${m}">${t("monthLabel")} ${m}</button>`
-      )
+      .map((m) => {
+        const mDone = state.checklistLogs.filter((r) => r.month_number === m && r.completed === 1).length;
+        const mPct = Math.min(100, Math.round((mDone / (30 * totalItems)) * 100));
+        return `<button type="button" class="month-pill-card ${state.selectedMonth === m ? "active" : ""}" data-month="${m}">
+          <strong>${t("monthLabel")} ${m}</strong>
+          <span>${mPct}%</span>
+        </button>`;
+      })
       .join("");
     ms.querySelectorAll("[data-month]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1319,7 +1327,7 @@
                 </div>
                 <span class="pill grid-status-pill ${isYes ? "success" : isNo ? "danger" : ""}">${isYes ? t("markedDone") : isNo ? t("markedNotDone") : (state.lang === "bn" ? cat.bn : cat.en)}</span>
               </div>
-              <div style="font-weight:500;">${escapeHtml(title)}</div>
+              <div class="square-box-title">${escapeHtml(title)}</div>
               <div class="yesno-group">
                 <button type="button" class="yesno-btn ${isYes ? "active-yes" : ""} grid-yes-btn">✓ ${t("yesLabel")}</button>
                 <button type="button" class="yesno-btn ${isNo ? "active-no" : ""} grid-no-btn">✕ ${t("noLabel")}</button>

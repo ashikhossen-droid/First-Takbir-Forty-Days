@@ -273,7 +273,7 @@
       </article>
 
       <!-- Stats & Progress -->
-      <div class="grid-3">
+      <div class="kpi-stats-grid">
         <div class="card card-sm kpi-card stack-sm">
           <span class="brand-subtitle" id="lbl-takbir-progress">৪০ দিনের তাকবীরে উলা অগ্রগতি</span>
           <strong class="kpi-value" id="stat-takbir-pct">0%</strong>
@@ -284,9 +284,11 @@
           <strong class="kpi-value" id="stat-streak">0 দিন</strong>
           <div class="stack-sm" id="personal-goal-summary"></div>
         </div>
-        <div class="card card-sm kpi-card stack-sm">
-          <span class="brand-subtitle" id="lbl-total-takbir">মোট তাকবীরে উলা</span>
-          <strong class="kpi-value" id="stat-total-takbir">0 / 200</strong>
+        <div class="card card-sm kpi-card kpi-card-wide-mobile stack-sm">
+          <div class="kpi-wide-meta">
+            <span class="brand-subtitle" id="lbl-total-takbir">মোট তাকবীরে উলা</span>
+            <strong class="kpi-value" id="stat-total-takbir">0 / 200</strong>
+          </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-primary" id="open-40day-report-btn">৪০ দিনের পূর্ণ রিপোর্ট ও সনদ</button>
           </div>
@@ -363,21 +365,22 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
           </button>
         </div>
-        <div class="stack-md" id="waqt-cards-container"></div>
-      </section>
-
-      <!-- 12 Rak'ah Sunnah Mu'akkadah Daily Tracker -->
-      <section class="card card-sm stack-sm" id="sunnah12-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong id="lbl-sunnah12-title">১২ রাকাআত সুন্নতে মুয়াক্কাদা সালাত (দৈনিক)</strong>
-          <span class="pill success" id="sunnah12-count">0 / 12</span>
+        <div class="waqt-sunnah-grid" id="waqt-sunnah-grid">
+          <div id="waqt-cards-container" style="display:contents;"></div>
+          <!-- 12 Rak'ah Sunnah Mu'akkadah & Salatut Duha (6th Card beside Isha) -->
+          <section class="prayer-card sunnah-card stack-sm" id="sunnah12-card">
+            <div class="prayer-card-head">
+              <strong id="lbl-sunnah12-title">১২ রাকাত সুন্নাত ও সালাতুত দুহা</strong>
+              <span class="pill success" id="sunnah12-count">0 / 12</span>
+            </div>
+            <div class="sunnah-checks-grid" id="sunnah12-checks"></div>
+          </section>
         </div>
-        <div style="display:flex; gap:12px; flex-wrap:wrap;" id="sunnah12-checks"></div>
       </section>
 
       <!-- 40-Day Prayer Consistency & History Graph -->
-      <section class="card card-sm stack-sm" id="analytics-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+      <section class="card card-sm stack-sm analytics-card" id="analytics-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
           <strong id="lbl-analytics-title">৪০ দিনের সালাত ধারাবাহিকতা ও রেকর্ড গ্রাফ</strong>
           <span class="brand-subtitle" id="analytics-summary"></span>
         </div>
@@ -409,9 +412,9 @@
     <section id="panel-checklist" class="stack-lg hidden">
       <!-- Month 1-4 & Day 1-30 Selector + Mode Switch -->
       <section class="card stack-md">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-          <div style="display:flex; gap:8px; flex-wrap:wrap;" id="month-selector"></div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <div class="checklist-top-controls">
+          <div class="month-selector-grid" id="month-selector"></div>
+          <div class="checklist-mode-group">
             <button type="button" class="btn btn-sm btn-primary" id="btn-mode-slide">স্লাইড মোড (ধাপে ধাপে)</button>
             <button type="button" class="btn btn-sm" id="btn-mode-grid">চারকোনা বক্স মোড</button>
           </div>
@@ -437,70 +440,72 @@
       <!-- Square Grid View Container -->
       <section id="checklist-grid-view" class="checklist-grid hidden"></section>
 
-      <!-- Integrated Islamic + Gregorian Monthly Calendar -->
-      <section class="card stack-sm" id="calendar-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <strong id="lbl-calendar-title">সমন্বিত ঈসায়ী ও হিজরী ক্যালেন্ডার</strong>
-          <span class="pill gold" id="calendar-month-badge"></span>
-        </div>
-        <div id="islamic-calendar-grid" style="display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:6px;"></div>
-      </section>
-
-      <!-- Daily Extras: Fasting, Quran, Sadaqah, Tahajjud Calculator, Muhasaba Journal -->
-      <section class="card stack-md">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-extras-title">রোজা, কুরআন, তাহাজ্জুদ ও আত্মপর্যালোচনা</h2>
-          <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
-            <span class="pill success" id="fasting-stats-pill">মোট রোজা: ০ দিন</span>
-            <span class="pill" id="extras-date-pill"></span>
+      <div class="checklist-extras-grid">
+        <!-- Integrated Islamic + Gregorian Monthly Calendar -->
+        <section class="card stack-sm" id="calendar-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <strong id="lbl-calendar-title">সমন্বিত ঈসায়ী ও হিজরী ক্যালেন্ডার</strong>
+            <span class="pill gold" id="calendar-month-badge"></span>
           </div>
-        </div>
-        <div class="pill warn" id="lbl-fasting-reminder"></div>
-        <div class="grid-2">
+          <div id="islamic-calendar-grid" class="islamic-calendar-grid"></div>
+        </section>
+
+        <!-- Daily Extras: Fasting, Quran, Sadaqah, Tahajjud Calculator, Muhasaba Journal -->
+        <section class="card stack-md" id="extras-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 style="margin:0; font-size:1.1rem;" id="lbl-extras-title">রোজা, কুরআন, তাহাজ্জুদ ও আত্মপর্যালোচনা</h2>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+              <span class="pill success" id="fasting-stats-pill">মোট রোজা: ০ দিন</span>
+              <span class="pill" id="extras-date-pill"></span>
+            </div>
+          </div>
+          <div class="pill warn" id="lbl-fasting-reminder"></div>
+          <div class="mobile-pair-grid">
+            <div class="field">
+              <label for="extra-fasting" id="lbl-fasting">আজকের সিয়াম</label>
+              <select class="select" id="extra-fasting"></select>
+            </div>
+            <div class="field">
+              <label for="extra-quran" id="lbl-quran">আজকের কুরআন তিলাওয়াত (পৃষ্ঠা)</label>
+              <input class="input" id="extra-quran" type="number" min="0" value="0" />
+            </div>
+          </div>
+
+          <!-- Tahajjud Calculator -->
+          <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
+            <strong id="lbl-tahajjud-title">তাহাজ্জুদের শেষ তৃতীয়াংশ হিসাব</strong>
+            <div class="tahajjud-calc-grid">
+              <div class="field">
+                <label for="calc-sunset" id="lbl-sunset">মাগরিব/সূর্যাস্ত</label>
+                <input class="input" id="calc-sunset" type="time" value="17:20" />
+              </div>
+              <div class="field">
+                <label for="calc-fajr" id="lbl-fajr">ফজর শুরু</label>
+                <input class="input" id="calc-fajr" type="time" value="05:05" />
+              </div>
+              <div class="field tahajjud-result-field">
+                <span class="brand-subtitle" id="lbl-tahajjud-res-title">&nbsp;</span>
+                <div class="pill success" id="tahajjud-result" style="min-height:42px; justify-content:center;"></div>
+              </div>
+            </div>
+          </div>
+
           <div class="field">
-            <label for="extra-fasting" id="lbl-fasting">আজকের সিয়াম</label>
-            <select class="select" id="extra-fasting"></select>
+            <label for="extra-journal" id="lbl-journal">দৈনিক আত্মপর্যালোচনা (মুহাসাবা নোট)</label>
+            <textarea class="textarea" id="extra-journal"></textarea>
           </div>
-          <div class="field">
-            <label for="extra-quran" id="lbl-quran">আজকের কুরআন তিলাওয়াত (পৃষ্ঠা)</label>
-            <input class="input" id="extra-quran" type="number" min="0" value="0" />
+          <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
+            <label for="extra-sadaqah-done" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+              <input type="checkbox" id="extra-sadaqah-done" />
+              <strong id="lbl-sadaqah-done">আজ সাদাকাহ্ / বিশেষ কোনো ভালো কাজ করেছি</strong>
+            </label>
+            <input class="input" id="extra-sadaqah-note" type="text" placeholder="যেমন: মিসকিনকে দান, কাউকে সাহায্য বা হাসিমুখে কথা বলা..." />
           </div>
-        </div>
-
-        <!-- Tahajjud Calculator -->
-        <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
-          <strong id="lbl-tahajjud-title">তাহাজ্জুদের শেষ তৃতীয়াংশ হিসাব</strong>
-          <div class="grid-3">
-            <div class="field">
-              <label for="calc-sunset" id="lbl-sunset">মাগরিব/সূর্যাস্ত</label>
-              <input class="input" id="calc-sunset" type="time" value="17:20" />
-            </div>
-            <div class="field">
-              <label for="calc-fajr" id="lbl-fajr">ফজর শুরু</label>
-              <input class="input" id="calc-fajr" type="time" value="05:05" />
-            </div>
-            <div class="field">
-              <span class="brand-subtitle" id="lbl-tahajjud-res-title">&nbsp;</span>
-              <div class="pill success" id="tahajjud-result" style="min-height:44px; justify-content:center;"></div>
-            </div>
+          <div>
+            <button type="button" class="btn btn-primary" id="save-extras-btn">সংরক্ষণ করুন</button>
           </div>
-        </div>
-
-        <div class="field">
-          <label for="extra-journal" id="lbl-journal">দৈনিক আত্মপর্যালোচনা (মুহাসাবা নোট)</label>
-          <textarea class="textarea" id="extra-journal"></textarea>
-        </div>
-        <div class="card card-sm stack-sm" style="background: var(--bg-subtle);">
-          <label for="extra-sadaqah-done" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-            <input type="checkbox" id="extra-sadaqah-done" />
-            <strong id="lbl-sadaqah-done">আজ সাদাকাহ্ / বিশেষ কোনো ভালো কাজ করেছি</strong>
-          </label>
-          <input class="input" id="extra-sadaqah-note" type="text" placeholder="যেমন: মিসকিনকে দান, কাউকে সাহায্য বা হাসিমুখে কথা বলা..." />
-        </div>
-        <div>
-          <button type="button" class="btn btn-primary" id="save-extras-btn">সংরক্ষণ করুন</button>
-        </div>
-      </section>
+        </section>
+      </div>
     </section>
 
     <!-- TAB 3 (DEDICATED TOP-LEVEL): Qur'an, Ampara & Noorani Qaida -->
@@ -700,7 +705,7 @@
               </select>
             </div>
           </div>
-          <div class="grid-2">
+          <div class="mobile-pair-grid">
             <div class="field"><label for="z-cash" id="lbl-z-cash">নগদ ও ব্যাংক ব্যালেন্স</label><input class="input zakat-in" id="z-cash" type="number" min="0" value="0" /></div>
             <div class="field"><label for="z-gold" id="lbl-z-gold">স্বর্ণ ও রৌপ্যের মূল্য</label><input class="input zakat-in" id="z-gold" type="number" min="0" value="0" /></div>
             <div class="field"><label for="z-biz" id="lbl-z-biz">ব্যবসায়িক পণ্য ও বিনিয়োগ</label><input class="input zakat-in" id="z-biz" type="number" min="0" value="0" /></div>
