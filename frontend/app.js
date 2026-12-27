@@ -424,8 +424,10 @@
     if ($("lbl-prof-cur-pw")) $("lbl-prof-cur-pw").textContent = t("profCurPwLabel");
     if ($("lbl-prof-new-pw")) $("lbl-prof-new-pw").textContent = t("profNewPwLabel");
     if ($("btn-prof-pw-save")) $("btn-prof-pw-save").textContent = t("profPwSaveBtn");
-    if ($("lbl-lib-notices-title")) $("lbl-lib-notices-title").textContent = t("libNoticesTitle");
     if ($("refresh-library-btn")) $("refresh-library-btn").textContent = t("syncLibraryBtn");
+    if ($("more-view-all-btn")) $("more-view-all-btn").textContent = bn ? "সব দেখুন" : "View All";
+    if ($("more-view-study-btn")) $("more-view-study-btn").textContent = bn ? "দোয়া, পিডিএফ ও কুইজ" : "Duas, PDFs & Quizzes";
+    if ($("more-view-forum-btn")) $("more-view-forum-btn").textContent = bn ? "ফোরাম, র‍্যাংক ও সেটিংস" : "Forum, Rank & Settings";
     if ($("lbl-quizzes-section")) $("lbl-quizzes-section").textContent = t("quizzesSectionTitle");
     if ($("lbl-class-att-title")) $("lbl-class-att-title").textContent = t("classAttTitle");
     if ($("btn-att-checkin")) $("btn-att-checkin").textContent = t("attCheckInBtn");
@@ -486,13 +488,11 @@
     setTabText("tab-btn-quran", t("tabQuran"));
     setTabText("tab-btn-divisions", bn ? "জেনারেল ও আলেম" : "General & Alim");
     setTabText("tab-btn-library", t("tabLibrary"));
-    setTabText("tab-btn-community", t("tabCommunity"));
     if ($("mnav-takbir")) $("mnav-takbir").textContent = t("mnavTakbir");
     if ($("mnav-checklist")) $("mnav-checklist").textContent = t("mnavChecklist");
     if ($("mnav-quran")) $("mnav-quran").textContent = t("mnavQuran");
     if ($("mnav-divisions")) $("mnav-divisions").textContent = bn ? "বিভাগ" : "Divisions";
     if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
-    if ($("mnav-community")) $("mnav-community").textContent = t("mnavCommunity");
     if ($("sw-update-text")) $("sw-update-text").textContent = bn ? "অ্যাপের নতুন ভার্সন প্রস্তুত আছে।" : "A new version of the app is ready.";
     if ($("sw-reload-btn")) $("sw-reload-btn").textContent = bn ? "এখনই আপডেট করুন" : "Update Now";
     if ($("footer-brand-note")) $("footer-brand-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — First Takbir 40 Days PWA" : "As-Sunnah Skill Development Institute — First Takbir 40 Days PWA";
@@ -778,11 +778,11 @@
               .join("")}
           </div>
           <div class="waqt-card-checks">
-            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "not-allowed" : "pointer"};">
+            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "default" : "pointer"};">
               <input type="checkbox" class="waqt-dua" ${existing.dua_after ? "checked" : ""} ${isLocked ? "disabled" : ""} />
               <span>${t("duaAfterLabel")}</span>
             </label>
-            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "not-allowed" : "pointer"};">
+            <label style="display:flex; align-items:center; gap:5px; cursor:${isLocked ? "default" : "pointer"};">
               <input type="checkbox" class="waqt-kalima" ${existing.kalima_tasbih ? "checked" : ""} ${isLocked ? "disabled" : ""} />
               <span>${t("kalimaLabel")}</span>
             </label>
@@ -2368,25 +2368,7 @@
       });
     });
 
-    // Dedicated Notices Card in Library
-    if ($("lib-notices-list")) {
-      $("lib-notices-list").innerHTML = state.notices.length
-        ? state.notices
-            .map(
-              (n) => `
-          <div class="card card-sm stack-sm" style="background:var(--accent-gold-soft);">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-              <strong>${escapeHtml(state.lang === "bn" ? n.title_bn : n.title_en)}</strong>
-              <small style="color:var(--text-muted);">${escapeHtml(n.created_at)}</small>
-            </div>
-            <p style="margin:0;">${escapeHtml(state.lang === "bn" ? n.body_bn : n.body_en)}</p>
-          </div>`
-            )
-            .join("")
-        : `<p style="margin:0; color:var(--text-muted);">${t("noNoticesMsg")}</p>`;
-    }
-
-    // Dedicated Quizzes Card
+    // Dedicated Quizzes Card (Notices are rendered strictly in Forum only)
     const quizResources = state.resources.filter((r) => r.quiz_id);
     if ($("quizzes-count-pill")) $("quizzes-count-pill").textContent = String(quizResources.length);
     if ($("quizzes-list")) {
@@ -2877,21 +2859,28 @@
   }
 
   function switchTab(tabName) {
-    ["takbir", "checklist", "quran", "divisions", "library", "community"].forEach((name) => {
+    const resolvedTab = tabName === "community" ? "library" : tabName;
+    if ($("student-banner")) {
+      $("student-banner").classList.toggle("hidden", resolvedTab !== "takbir");
+    }
+    ["takbir", "checklist", "quran", "divisions", "library"].forEach((name) => {
       const panel = $(`panel-${name}`);
-      if (panel) panel.classList.toggle("hidden", name !== tabName);
+      if (panel) panel.classList.toggle("hidden", name !== resolvedTab);
       document.querySelectorAll(`[data-tab="${name}"]`).forEach((b) => {
-        const active = name === tabName;
+        const active = name === resolvedTab;
         b.classList.toggle("active", active);
         if (b.getAttribute("role") === "tab") {
           b.setAttribute("aria-selected", active ? "true" : "false");
         }
       });
     });
-    if (tabName === "divisions") {
+    if (resolvedTab === "divisions") {
       renderDivisionsTab(true);
     }
-    if (tabName === "library" || tabName === "community") {
+    if (resolvedTab === "library") {
+      if (tabName === "community" && $("more-view-forum-btn")) {
+        $("more-view-forum-btn").click();
+      }
       refreshLibraryData(false);
     }
   }
@@ -3695,6 +3684,19 @@
 
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll("[data-more-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const view = btn.dataset.moreView || "all";
+        document.querySelectorAll("[data-more-view]").forEach((b) => {
+          const active = b.dataset.moreView === view;
+          b.classList.toggle("active", active);
+          b.classList.toggle("btn-primary", active);
+        });
+        if ($("lib-study-section")) $("lib-study-section").classList.toggle("hidden", view === "forum");
+        if ($("lib-forum-section")) $("lib-forum-section").classList.toggle("hidden", view === "study");
+      });
     });
 
     if ($("div-subtab-general")) {

@@ -256,11 +256,7 @@
       </button>
       <button type="button" class="nav-tab" data-tab="library" id="tab-btn-library" role="tab" aria-selected="false">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-        <span class="tab-label">দোয়া, পিডিএফ ও কুইজ</span>
-      </button>
-      <button type="button" class="nav-tab" data-tab="community" id="tab-btn-community" role="tab" aria-selected="false">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span class="tab-label">ফোরাম, র‍্যাংক ও সেটিংস</span>
+        <span class="tab-label">দোয়া, ফোরাম, র‍্যাংক ও সেটিংস</span>
       </button>
     </nav>
 
@@ -637,131 +633,138 @@
       </section>
     </section>
 
-    <!-- TAB 4: Teacher Notices, Quizzes, Class PDFs, Contextual Duas (Audio), History, Zakat -->
+    <!-- TAB 5: Unified Library (Duas, PDFs, Quizzes, History, Zakat) + Forum, Notices & Rank/Settings -->
     <section id="panel-library" class="stack-lg hidden">
-      <!-- Dedicated Notices Card -->
-      <section class="card stack-md" id="lib-notices-card">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold-pill);" id="lbl-lib-notices-title">উস্তাদ / অ্যাডমিনের নোটিশ বোর্ড</h2>
-          <button type="button" class="btn btn-sm" id="refresh-library-btn">নতুন নোটিশ ও কুইজ সিঙ্ক করুন</button>
+      <div class="card card-sm more-subnav-bar">
+        <div class="more-subnav-pills" role="tablist" aria-label="Section Filter">
+          <button type="button" class="btn btn-sm btn-primary more-filter-btn active" data-more-view="all" id="more-view-all-btn">সব দেখুন</button>
+          <button type="button" class="btn btn-sm more-filter-btn" data-more-view="study" id="more-view-study-btn">দোয়া, পিডিএফ ও কুইজ</button>
+          <button type="button" class="btn btn-sm more-filter-btn" data-more-view="forum" id="more-view-forum-btn">ফোরাম, র‍্যাংক ও সেটিংস</button>
         </div>
-        <div class="stack-sm" id="lib-notices-list"></div>
-      </section>
-
-      <!-- Dedicated Admin-Published Quizzes & Class PDFs Grid -->
-      <div class="grid-2">
-        <section class="card stack-md section-accent-pdf" id="quizzes-section-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quizzes-section">কুইজ পরীক্ষা (উস্তাদ প্রদত্ত)</h2>
-            <span class="pill success" id="quizzes-count-pill">0</span>
-          </div>
-          <div class="stack-sm" id="quizzes-list"></div>
-        </section>
-
-        <section class="card stack-md section-accent-pdf" id="pdfs-section-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-pdfs-section">শিক্ষকের পিডিএফ ও ক্লাস নোট</h2>
-            <span class="pill gold" id="pdfs-count-pill">0</span>
-          </div>
-          <div class="stack-sm" id="pdfs-list"></div>
-        </section>
+        <button type="button" class="btn btn-sm" id="refresh-library-btn">নতুন নোটিশ ও কুইজ সিঙ্ক করুন</button>
       </div>
 
-      <!-- Active Quiz Runner -->
-      <section class="card stack-md hidden" id="quiz-runner-card"></section>
+      <div id="lib-study-section" class="stack-lg">
+        <!-- Dedicated Admin-Published Quizzes & Class PDFs Grid (NO Notices here) -->
+        <div class="grid-2">
+          <section class="card stack-md section-accent-pdf" id="quizzes-section-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-quizzes-section">কুইজ পরীক্ষা (উস্তাদ প্রদত্ত)</h2>
+              <span class="pill success" id="quizzes-count-pill">0</span>
+            </div>
+            <div class="stack-sm" id="quizzes-list"></div>
+          </section>
 
-      <section class="card stack-md section-accent-dua">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-          <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold-pill);" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, বাংলা উচ্চারণ, অর্থ ও অডিও)</h2>
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm hidden" id="duas-stop-audio-btn">■ থামান</button>
-            <span class="pill gold" id="lbl-duas-source-pill">রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ সংকলিত</span>
-          </div>
+          <section class="card stack-md section-accent-pdf" id="pdfs-section-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-pdfs-section">শিক্ষকের পিডিএফ ও ক্লাস নোট</h2>
+              <span class="pill gold" id="pdfs-count-pill">0</span>
+            </div>
+            <div class="stack-sm" id="pdfs-list"></div>
+          </section>
         </div>
-        <div class="grid-2" id="duas-list"></div>
-      </section>
 
-      <div class="grid-2">
-        <section class="card stack-md section-accent-history" id="salah-history-card">
-          <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-history-title">সালাতের ইতিহাস ও ফযিলত</h2>
-          <div class="stack-sm" id="salah-history-body"></div>
+        <!-- Active Quiz Runner -->
+        <section class="card stack-md hidden" id="quiz-runner-card"></section>
+
+        <section class="card stack-md section-accent-dua">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2 class="section-badge-title" style="margin:0; background:var(--accent-gold-soft); color:var(--accent-gold-pill);" id="lbl-duas-section">কখন কোন দোয়া পড়বেন (আরবি, বাংলা উচ্চারণ, অর্থ ও অডিও)</h2>
+            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm hidden" id="duas-stop-audio-btn">■ থামান</button>
+              <span class="pill gold" id="lbl-duas-source-pill">রাসূলুল্লাহ (সা.)-এর সকাল-সন্ধ্যার দুআ ও যিকর — শায়খ আহমাদুল্লাহ সংকলিত</span>
+            </div>
+          </div>
+          <div class="grid-2" id="duas-list"></div>
         </section>
 
-        <section class="card stack-md section-accent-zakat" id="zakat-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <h2 class="section-badge-title zakat-title-badge" id="lbl-zakat-title">যাকাত ক্যালকুলেটর (২.৫% হিসাব)</h2>
-            <span class="pill gold" id="lbl-zakat-pill">লাইভ অটো-নিসাব ও ২.৫%</span>
-          </div>
-          <div class="card card-sm stack-sm" style="background:var(--accent-gold-soft);">
+        <div class="grid-2">
+          <section class="card stack-md section-accent-history" id="salah-history-card">
+            <h2 class="section-badge-title" style="margin:0; background:var(--bg-subtle); color:var(--text-primary);" id="lbl-history-title">সালাতের ইতিহাস ও ফযিলত</h2>
+            <div class="stack-sm" id="salah-history-body"></div>
+          </section>
+
+          <section class="card stack-md section-accent-zakat" id="zakat-card">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-              <small id="zakat-live-status" style="font-weight:600;">আজকের স্বর্ণ ও রূপার বাজারদর অনুযায়ী নিসাব লোড হচ্ছে...</small>
-              <button type="button" class="btn btn-sm" id="z-refresh-nisab-btn">লাইভ দাম রিফ্রেশ</button>
+              <h2 class="section-badge-title zakat-title-badge" id="lbl-zakat-title">যাকাত ক্যালকুলেটর (২.৫% হিসাব)</h2>
+              <span class="pill gold" id="lbl-zakat-pill">লাইভ অটো-নিসাব ও ২.৫%</span>
+            </div>
+            <div class="card card-sm stack-sm" style="background:var(--accent-gold-soft);">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+                <small id="zakat-live-status" style="font-weight:600;">আজকের স্বর্ণ ও রূপার বাজারদর অনুযায়ী নিসাব লোড হচ্ছে...</small>
+                <button type="button" class="btn btn-sm" id="z-refresh-nisab-btn">লাইভ দাম রিফ্রেশ</button>
+              </div>
+              <div class="field">
+                <label for="z-nisab-standard" id="lbl-z-nisab-std">নিসাবের মানদণ্ড নির্বাচন করুন</label>
+                <select class="select" id="z-nisab-standard">
+                  <option value="silver_595g">রূপা ভিত্তিক নিসাব — ৫৯৫ গ্রাম / সাড়ে ৫২ ভরি (সর্বজনস্বীকৃত)</option>
+                  <option value="gold_87g">স্বর্ণ ভিত্তিক নিসাব — ৮৭.৪৮ গ্রাম / সাড়ে ৭ ভরি</option>
+                </select>
+              </div>
+            </div>
+            <div class="mobile-pair-grid">
+              <div class="field"><label for="z-cash" id="lbl-z-cash">নগদ ও ব্যাংক ব্যালেন্স</label><input class="input zakat-in" id="z-cash" type="number" min="0" value="0" /></div>
+              <div class="field"><label for="z-gold" id="lbl-z-gold">স্বর্ণ ও রৌপ্যের মূল্য</label><input class="input zakat-in" id="z-gold" type="number" min="0" value="0" /></div>
+              <div class="field"><label for="z-biz" id="lbl-z-biz">ব্যবসায়িক পণ্য ও বিনিয়োগ</label><input class="input zakat-in" id="z-biz" type="number" min="0" value="0" /></div>
+              <div class="field"><label for="z-debt" id="lbl-z-debt">ঋণ / দেনা (বাদ যাবে)</label><input class="input zakat-in" id="z-debt" type="number" min="0" value="0" /></div>
             </div>
             <div class="field">
-              <label for="z-nisab-standard" id="lbl-z-nisab-std">নিসাবের মানদণ্ড নির্বাচন করুন</label>
-              <select class="select" id="z-nisab-standard">
-                <option value="silver_595g">রূপা ভিত্তিক নিসাব — ৫৯৫ গ্রাম / সাড়ে ৫২ ভরি (সর্বজনস্বীকৃত)</option>
-                <option value="gold_87g">স্বর্ণ ভিত্তিক নিসাব — ৮৭.৪৮ গ্রাম / সাড়ে ৭ ভরি</option>
-              </select>
+              <label for="z-nisab" id="lbl-z-nisab">আজকের স্বয়ংক্রিয় নিসাব (৳ BDT — চাইলে সংশোধনযোগ্য)</label>
+              <input class="input zakat-in" id="z-nisab" type="number" min="0" value="110000" />
+            </div>
+            <div id="zakat-visual-box" class="card card-sm stack-sm" style="background:var(--bg-surface); border:1px solid var(--accent-gold);">
+              <div class="pill success" id="zakat-result" style="padding:12px; font-size:1.05rem; font-weight:600;"></div>
+            </div>
+          </section>
+        </div>
+
+        <section class="card stack-md section-accent-pdf hidden" id="legacy-resources-placeholder">
+          <div class="stack-md" id="resources-list"></div>
+        </section>
+      </div>
+
+      <!-- Forum, Notices (ONLY here) + Unified Rank & Mosque Prayer Settings Layout -->
+      <div id="lib-forum-section" class="stack-lg">
+        <div class="grid-2" id="community-forum-section">
+          <section class="card stack-md">
+            <h2 style="margin:0; font-size:1.1rem;" id="lbl-qa-section">উস্তাদ-শিক্ষার্থী প্রশ্নোত্তর ফোরাম (স্কলার যাচাইকৃত)</h2>
+            <form id="qa-form" class="stack-sm">
+              <input class="input" id="qa-title" type="text" required />
+              <textarea class="textarea" id="qa-body" required></textarea>
+              <div><button type="submit" class="btn btn-primary" id="btn-qa-submit">প্রশ্ন পাঠান</button></div>
+            </form>
+            <div class="stack-md" id="qa-list"></div>
+          </section>
+
+          <section class="card stack-md">
+            <h2 style="margin:0; font-size:1.1rem;" id="lbl-feedback-section">অ্যাডমিন/উস্তাদের ব্যক্তিগত মন্তব্য ও নোটিশ</h2>
+            <div class="stack-sm" id="notices-list"></div>
+            <div class="stack-sm" id="feedback-list"></div>
+          </section>
+        </div>
+
+        <!-- Unified Rank & Settings Layout -->
+        <section class="card stack-md" id="rank-settings-unified-card">
+          <div class="grid-2 rank-settings-split">
+            <div class="stack-md">
+              <h2 style="margin:0; font-size:1.1rem;" id="lbl-leaderboard-section">ব্যাচ সম্মাননা তালিকা (ফাসতাবিকুল খাইরাত)</h2>
+              <div class="stack-sm" id="leaderboard-list"></div>
+            </div>
+
+            <div class="stack-md rank-settings-divider">
+              <h2 style="margin:0; font-size:1.1rem;" id="lbl-settings-section">আমার মসজিদের জামাতের সময় সেটিংস</h2>
+              <form id="prayer-times-form" class="mobile-pair-grid">
+                <div class="field"><label for="pt-fajr">Fajr / ফজর</label><input class="input" id="pt-fajr" type="time" /></div>
+                <div class="field"><label for="pt-dhuhr">Dhuhr / যোহর</label><input class="input" id="pt-dhuhr" type="time" /></div>
+                <div class="field"><label for="pt-asr">Asr / আসর</label><input class="input" id="pt-asr" type="time" /></div>
+                <div class="field"><label for="pt-maghrib">Maghrib / মাগরিব</label><input class="input" id="pt-maghrib" type="time" /></div>
+                <div class="field"><label for="pt-isha">Isha / এশা</label><input class="input" id="pt-isha" type="time" /></div>
+                <div class="field"><span class="brand-subtitle" aria-hidden="true">&nbsp;</span><button type="submit" class="btn btn-primary" id="save-pt-btn">সংরক্ষণ করুন</button></div>
+              </form>
             </div>
           </div>
-          <div class="mobile-pair-grid">
-            <div class="field"><label for="z-cash" id="lbl-z-cash">নগদ ও ব্যাংক ব্যালেন্স</label><input class="input zakat-in" id="z-cash" type="number" min="0" value="0" /></div>
-            <div class="field"><label for="z-gold" id="lbl-z-gold">স্বর্ণ ও রৌপ্যের মূল্য</label><input class="input zakat-in" id="z-gold" type="number" min="0" value="0" /></div>
-            <div class="field"><label for="z-biz" id="lbl-z-biz">ব্যবসায়িক পণ্য ও বিনিয়োগ</label><input class="input zakat-in" id="z-biz" type="number" min="0" value="0" /></div>
-            <div class="field"><label for="z-debt" id="lbl-z-debt">ঋণ / দেনা (বাদ যাবে)</label><input class="input zakat-in" id="z-debt" type="number" min="0" value="0" /></div>
-          </div>
-          <div class="field">
-            <label for="z-nisab" id="lbl-z-nisab">আজকের স্বয়ংক্রিয় নিসাব (৳ BDT — চাইলে সংশোধনযোগ্য)</label>
-            <input class="input zakat-in" id="z-nisab" type="number" min="0" value="110000" />
-          </div>
-          <div id="zakat-visual-box" class="card card-sm stack-sm" style="background:var(--bg-surface); border:1px solid var(--accent-gold);">
-            <div class="pill success" id="zakat-result" style="padding:12px; font-size:1.05rem; font-weight:600;"></div>
-          </div>
         </section>
       </div>
-
-      <section class="card stack-md section-accent-pdf hidden" id="legacy-resources-placeholder">
-        <div class="stack-md" id="resources-list"></div>
-      </section>
-    </section>
-
-    <!-- TAB 4: Feedback, Notices, Q&A Forum, Leaderboard & Settings -->
-    <section id="panel-community" class="stack-lg hidden">
-      <div class="grid-2">
-        <section class="card stack-md">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-feedback-section">অ্যাডমিন/উস্তাদের ব্যক্তিগত মন্তব্য ও নোটিশ</h2>
-          <div class="stack-sm" id="notices-list"></div>
-          <div class="stack-sm" id="feedback-list"></div>
-        </section>
-
-        <section class="card stack-md">
-          <h2 style="margin:0; font-size:1.1rem;" id="lbl-leaderboard-section">ব্যাচ সম্মাননা তালিকা (ফাসতাবিকুল খাইরাত)</h2>
-          <div class="stack-sm" id="leaderboard-list"></div>
-        </section>
-      </div>
-
-      <section class="card stack-md">
-        <h2 style="margin:0; font-size:1.1rem;" id="lbl-qa-section">উস্তাদ-শিক্ষার্থী প্রশ্নোত্তর ফোরাম (স্কলার যাচাইকৃত)</h2>
-        <form id="qa-form" class="stack-sm">
-          <input class="input" id="qa-title" type="text" required />
-          <textarea class="textarea" id="qa-body" required></textarea>
-          <div><button type="submit" class="btn btn-primary" id="btn-qa-submit">প্রশ্ন পাঠান</button></div>
-        </form>
-        <div class="stack-md" id="qa-list"></div>
-      </section>
-
-      <section class="card stack-md">
-        <h2 style="margin:0; font-size:1.1rem;" id="lbl-settings-section">আমার মসজিদের জামাতের সময় সেটিংস</h2>
-        <form id="prayer-times-form" class="grid-3">
-          <div class="field"><label for="pt-fajr">Fajr / ফজর</label><input class="input" id="pt-fajr" type="time" /></div>
-          <div class="field"><label for="pt-dhuhr">Dhuhr / যোহর</label><input class="input" id="pt-dhuhr" type="time" /></div>
-          <div class="field"><label for="pt-asr">Asr / আসর</label><input class="input" id="pt-asr" type="time" /></div>
-          <div class="field"><label for="pt-maghrib">Maghrib / মাগরিব</label><input class="input" id="pt-maghrib" type="time" /></div>
-          <div class="field"><label for="pt-isha">Isha / এশা</label><input class="input" id="pt-isha" type="time" /></div>
-          <div class="field"><span class="brand-subtitle" aria-hidden="true">&nbsp;</span><button type="submit" class="btn btn-primary" id="save-pt-btn">সংরক্ষণ করুন</button></div>
-        </form>
-      </section>
     </section>
 
     <footer class="app-footer no-print" id="app-footer">
@@ -793,11 +796,7 @@
     </button>
     <button type="button" data-tab="library">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-      <span id="mnav-library">দোয়া/কুইজ</span>
-    </button>
-    <button type="button" data-tab="community">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-      <span id="mnav-community">ফোরাম</span>
+      <span id="mnav-library">ফোরাম ও দোয়া</span>
     </button>
   </nav>
 
