@@ -2529,41 +2529,58 @@
   }
 
   function renderCommunityTab() {
-    $("notices-list").innerHTML = state.notices
-      .map(
-        (n) => `
+    $("notices-list").innerHTML = state.notices.length
+      ? state.notices
+          .map(
+            (n) => `
       <div class="card card-sm stack-sm" style="background:var(--accent-gold-soft);">
         <strong>${escapeHtml(state.lang === "bn" ? n.title_bn : n.title_en)}</strong>
         <p style="margin:0;">${escapeHtml(state.lang === "bn" ? n.body_bn : n.body_en)}</p>
         <small style="color:var(--text-muted);">${escapeHtml(n.created_at)}</small>
       </div>`
-      )
-      .join("");
+          )
+          .join("")
+      : `<p class="brand-subtitle" style="margin:0;">${t("noNoticesMsg")}</p>`;
 
-    $("feedback-list").innerHTML = state.feedback
-      .map(
-        (f) => `
+    $("feedback-list").innerHTML = state.feedback.length
+      ? state.feedback
+          .map(
+            (f) => `
       <div class="card card-sm stack-sm" style="background:var(--accent-primary-soft);">
         <strong>${escapeHtml(f.admin_name)}</strong>
         <p style="margin:0;">${escapeHtml(f.message)}</p>
         <small style="color:var(--text-muted);">${escapeHtml(f.created_at)}</small>
       </div>`
-      )
-      .join("");
+          )
+          .join("")
+      : `<p class="brand-subtitle" style="margin:0;">${state.lang === "bn" ? "উস্তাদের কোনো ব্যক্তিগত পরামর্শ এলে এখানে দেখাবে।" : "Personal Ustad feedback appears here."}</p>`;
 
-    $("leaderboard-list").innerHTML = state.leaderboard
-      .map(
-        (u, idx) => `
+    $("leaderboard-list").innerHTML = state.leaderboard.length
+      ? state.leaderboard
+          .map(
+            (u, idx) => `
       <div class="card card-sm" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
         <div><strong>#${idx + 1} ${escapeHtml(u.name)}</strong> <span class="brand-subtitle">(${state.lang === "bn" ? "রোল" : "Roll"}: ${escapeHtml(u.roll)})</span></div>
         <span class="pill success">${u.takbir_count} ${t("takbirUnit")} • ${u.checklist_count} ${t("deedsUnit")}</span>
       </div>`
-      )
-      .join("");
+          )
+          .join("")
+      : `<p class="brand-subtitle" style="margin:0;">${state.lang === "bn" ? "ব্যাচের র‍্যাংকিং ডেটা লোড হচ্ছে..." : "Loading batch rankings..."}</p>`;
 
-    $("qa-list").innerHTML = state.qa
-      .map(
-        (q) => `
+    if ($("rank-batch-summary")) {
+      const bn = state.lang === "bn";
+      const totalTak = state.prayerLogs.filter((r) => r.got_first_takbir === 1).length;
+      const bName = state.user?.batch_name || (bn ? "আমার ব্যাচ" : "My Batch");
+      $("rank-batch-summary").innerHTML = `
+        <span><strong>${escapeHtml(bName)}</strong> • ${bn ? "অংশগ্রহণকারী" : "Participants"}: ${state.leaderboard.length || 1}</span>
+        <span class="pill gold">${bn ? "আমার তাকবীর" : "My Takbir"}: ${totalTak}/200</span>
+      `;
+    }
+
+    $("qa-list").innerHTML = state.qa.length
+      ? state.qa
+          .map(
+            (q) => `
       <article class="card card-sm stack-sm">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <strong>${escapeHtml(q.title)}</strong>
@@ -2585,8 +2602,9 @@
             : ""
         }
       </article>`
-      )
-      .join("");
+          )
+          .join("")
+      : `<p class="brand-subtitle" style="margin:0;">${state.lang === "bn" ? "এখনো কোনো প্রশ্ন করা হয়নি — উপরের ফর্ম থেকে প্রশ্ন পাঠান।" : "No questions yet — ask your Ustad above."}</p>`;
 
     const pt = state.user?.prayer_times || {};
     $("pt-fajr").value = pt.fajr || "05:15";

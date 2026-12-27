@@ -1,4 +1,4 @@
-const CACHE_NAME = "first-takbir-v20";
+const CACHE_NAME = "first-takbir-v21";
 const STATIC_ASSETS = [
   "/",
   "/index.html",

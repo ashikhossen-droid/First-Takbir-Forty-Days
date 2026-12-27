@@ -1538,6 +1538,70 @@ textarea {
   flex-shrink: 0;
 }
 
+.more-subnav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.more-subnav-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tab5-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.tab5-forum-grid {
+  align-items: start;
+}
+
+.rank-settings-split {
+  align-items: start;
+}
+
+.rank-settings-divider {
+  border-left: 1px solid var(--border-hairline);
+  padding-left: 20px;
+}
+
+.rank-summary-box {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 820px) {
+  .tab5-bento-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .rank-settings-divider {
+    border-left: none;
+    border-top: 1px solid var(--border-hairline);
+    padding-left: 0;
+    padding-top: 14px;
+  }
+}
+
 @media (max-width: 768px) {
   .container {
     padding: 14px 12px calc(92px + env(safe-area-inset-bottom));
@@ -1557,39 +1621,6 @@ textarea {
     min-height: 44px;
     font-size: 16px;
   }
-.more-subnav-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.more-subnav-pills {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.rank-settings-split {
-  align-items: start;
-}
-
-.rank-settings-divider {
-  border-left: 1px solid var(--border-hairline);
-  padding-left: 16px;
-}
-
-@media (max-width: 720px) {
-  .rank-settings-divider {
-    border-left: none;
-    border-top: 1px solid var(--border-hairline);
-    padding-left: 0;
-    padding-top: 14px;
-  }
-}
-
   .mobile-bottom-nav {
     position: fixed;
     bottom: 0;
