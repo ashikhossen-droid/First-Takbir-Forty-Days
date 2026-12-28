@@ -227,7 +227,7 @@
     if ($("adm-institute-name")) $("adm-institute-name").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট" : "As-Sunnah Skill Development Institute";
     if ($("adm-institute-tagline")) $("adm-institute-tagline").textContent = bn ? "নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি" : "Consistent Muhasaba, Continuous Growth";
 
-    $("admin-brand-title").textContent = bn ? "First Takbir 40 Days — অ্যাডমিন ও স্কলার প্যানেল" : "First Takbir 40 Days — Admin & Scholar Panel";
+    $("admin-brand-title").textContent = bn ? "Daily Muhasaba — অ্যাডমিন ও স্কলার প্যানেল" : "Daily Muhasaba — Admin & Scholar Panel";
     $("admin-brand-sub").textContent = bn
       ? "ব্যাচ ব্যবস্থাপনা, শিক্ষার্থী চেকলিস্ট, পিডিএফ ও কুইজ কন্ট্রোল"
       : "Batch Management, Student Checklists, PDFs & Quizzes";

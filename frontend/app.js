@@ -495,7 +495,7 @@
     if ($("mnav-library")) $("mnav-library").textContent = t("mnavLibrary");
     if ($("sw-update-text")) $("sw-update-text").textContent = bn ? "অ্যাপের নতুন ভার্সন প্রস্তুত আছে।" : "A new version of the app is ready.";
     if ($("sw-reload-btn")) $("sw-reload-btn").textContent = bn ? "এখনই আপডেট করুন" : "Update Now";
-    if ($("footer-brand-note")) $("footer-brand-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — First Takbir 40 Days PWA" : "As-Sunnah Skill Development Institute — First Takbir 40 Days PWA";
+    if ($("footer-brand-note")) $("footer-brand-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — Daily Muhasaba PWA" : "As-Sunnah Skill Development Institute — Daily Muhasaba PWA";
     if ($("footer-admin-link")) $("footer-admin-link").textContent = t("adminLink");
     updatePwaInstallVisibility();
 

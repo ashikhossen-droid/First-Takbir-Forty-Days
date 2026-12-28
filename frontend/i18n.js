@@ -1,6 +1,6 @@
 window.APP_I18N = {
   bn: {
-    brandTitle: "First Takbir 40 Days",
+    brandTitle: "Daily Muhasaba",
     brandSub: "আস-সুন্নাহ মুহাসাবা ও তাকবীরে উলা ট্র্যাকার",
     instituteName: "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট",
     instituteTagline: "নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি",
@@ -203,7 +203,7 @@ window.APP_I18N = {
     forgotSuccessFallback: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে! এখন নতুন পাসওয়ার্ড দিয়ে প্রবেশ করুন।",
   },
   en: {
-    brandTitle: "First Takbir 40 Days",
+    brandTitle: "Daily Muhasaba",
     brandSub: "As-Sunnah Muhasaba & Takbir-e-Ula Tracker",
     instituteName: "As-Sunnah Skill Development Institute",
     instituteTagline: "Consistent Muhasaba, Continuous Growth",

@@ -484,8 +484,8 @@ async function trySendEmailOtp(
 			body: JSON.stringify({
 				from: fromAddr,
 				to: [recipient],
-				subject: "First Takbir 40 Days — Verification Code",
-				text: `Your verification code for First Takbir 40 Days is: ${otpCode} (valid for 10 minutes).`,
+				subject: "Daily Muhasaba — Verification Code",
+				text: `Your verification code for Daily Muhasaba is: ${otpCode} (valid for 10 minutes).`,
 			}),
 		});
 		return res.ok;
@@ -3773,7 +3773,7 @@ async function handleBackupDownload(db: D1Database, url: URL): Promise<Response>
 	}
 
 	if (format === "sql") {
-		const sqlLines: string[] = [`-- First Takbir 40 Days D1 Backup (${nowBdIso()})`];
+		const sqlLines: string[] = [`-- Daily Muhasaba D1 Backup (${nowBdIso()})`];
 		for (const tbl of tableNames) {
 			const rows = tables[tbl] as Array<Record<string, unknown>>;
 			for (const row of rows) {

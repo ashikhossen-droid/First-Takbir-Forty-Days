@@ -57,11 +57,11 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 	it("serves static frontend, admin panel, PWA assets, favicon.ico, and 404s missing assets", async () => {
 		const rootRes = await SELF.fetch("https://example.com/");
 		expect(rootRes.status).toBe(200);
-		expect(await rootRes.text()).toContain("First Takbir 40 Days");
+		expect(await rootRes.text()).toContain("Daily Muhasaba");
 
 		const adminRes = await SELF.fetch("https://example.com/admin/");
 		expect(adminRes.status).toBe(200);
-		expect(await adminRes.text()).toContain("First Takbir 40 Days");
+		expect(await adminRes.text()).toContain("Daily Muhasaba");
 
 		const adminNoSlash = await SELF.fetch("https://example.com/admin", { redirect: "manual" });
 		expect([200, 307, 308]).toContain(adminNoSlash.status);
@@ -89,7 +89,7 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 			name: string;
 			icons: Array<{ src: string }>;
 		};
-		expect(mfJson.name).toBe("First Takbir 40 Days");
+		expect(mfJson.name).toBe("Daily Muhasaba");
 		expect(mfJson.icons.some((ic) => ic.src.includes("icon-512.png"))).toBe(true);
 
 		const q114Res = await SELF.fetch("https://example.com/quran114.js");
