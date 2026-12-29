@@ -346,6 +346,18 @@ textarea {
   }
   .topbar-mobile-right {
     display: flex;
+    gap: 5px;
+  }
+  @media (max-width: 430px) {
+    .topbar .brand-title {
+      font-size: 0.9rem;
+    }
+    #mobile-sync-text {
+      display: none;
+    }
+    #mobile-sync-pill {
+      padding: 6px 7px !important;
+    }
   }
   .topbar-actions {
     display: none;
