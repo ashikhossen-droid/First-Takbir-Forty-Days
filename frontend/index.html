@@ -65,6 +65,9 @@
 
       <div class="topbar-mobile-right">
         <span class="pill success" id="mobile-sync-pill" style="padding:4px 9px; font-size:0.75rem;"><span class="sync-dot" aria-hidden="true"></span><span id="mobile-sync-text">অনলাইন</span></span>
+        <button type="button" class="btn btn-icon btn-sm" id="mobile-help-btn" aria-label="Quick Guide">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        </button>
         <button type="button" class="btn btn-icon btn-sm" id="mobile-theme-btn" aria-label="Toggle Theme">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
@@ -75,6 +78,7 @@
 
       <div class="topbar-actions" id="topbar-actions">
         <span class="pill success" id="sync-pill"><span class="sync-dot" aria-hidden="true"></span><span id="sync-pill-text">অনলাইন সিঙ্কড</span></span>
+        <button type="button" class="btn btn-sm" id="help-modal-btn" aria-label="Quick Guide">সহায়তা</button>
         <button type="button" class="btn btn-sm btn-gold" id="install-app-btn">অ্যাপ ইনস্টল করুন</button>
         <button type="button" class="btn btn-sm" id="lang-toggle" aria-label="Toggle Language">বাংলা ✓ | English</button>
         <button type="button" class="btn btn-sm" id="theme-toggle" aria-label="Toggle Theme">ডার্ক মোড</button>
@@ -262,6 +266,19 @@
 
     <!-- TAB 1: First Takbir 40 Days -->
     <section id="panel-takbir" class="stack-lg">
+      <!-- Quick Onboarding Strip (Dismissible) -->
+      <section class="card card-sm onboard-tip-card hidden" id="welcome-onboarding-tip" aria-label="Quick Start">
+        <div class="onboard-head">
+          <strong id="lbl-onboard-title">দ্রুত শুরু করার ৩টি সহজ ধাপ</strong>
+          <button type="button" class="btn btn-sm" id="onboard-dismiss-btn" aria-label="Dismiss guide" style="min-height:32px; padding:4px 8px;">✕</button>
+        </div>
+        <div class="onboard-chips">
+          <button type="button" class="btn btn-sm btn-primary" id="onboard-salah-btn">১. আজকের সালাত লিখুন</button>
+          <button type="button" class="btn btn-sm" id="onboard-deeds-btn">২. ২৫টি আমল দেখুন</button>
+          <button type="button" class="btn btn-sm btn-gold" id="onboard-install-btn">৩. ফোনে অ্যাপ নিন</button>
+        </div>
+      </section>
+
       <!-- Motivational Banner -->
       <article class="card card-sm motive-banner stack-sm" id="motivational-banner">
         <strong id="lbl-motive-title">মসজিদে জামাত ও তাকবীরে উলার মর্যাদা</strong>
@@ -858,6 +875,29 @@
         </div>
         <button type="submit" class="btn btn-gold" id="btn-prof-pw-save">নতুন পাসওয়ার্ড সংরক্ষণ</button>
       </form>
+    </div>
+  </div>
+
+  <!-- Floating Mini Audio Controller -->
+  <div class="mini-audio-bar hidden no-print" id="mini-audio-bar" role="region" aria-label="Audio Player">
+    <div class="mini-audio-info">
+      <span class="mini-audio-pulse" aria-hidden="true"></span>
+      <span id="mini-audio-title">অডিও প্লে হচ্ছে...</span>
+    </div>
+    <button type="button" class="btn btn-sm btn-gold" id="mini-audio-stop-btn" aria-label="Stop Audio">
+      <svg class="inline-svg" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+      <span id="mini-audio-stop-lbl">থামান</span>
+    </button>
+  </div>
+
+  <!-- Quick 1-Minute User Help Modal -->
+  <div id="quick-help-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quick-help-title">
+    <div class="card stack-md" style="max-width:560px; width:100%; max-height:90vh; overflow-y:auto;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <h3 style="margin:0;" id="quick-help-title">Daily Muhasaba ব্যবহার গাইড (১ মিনিটে)</h3>
+        <button type="button" class="btn btn-sm" id="close-quick-help-modal" aria-label="Close help">✕</button>
+      </div>
+      <div class="help-steps-grid" id="quick-help-grid"></div>
     </div>
   </div>
 

@@ -228,6 +228,13 @@
     if ($("adm-institute-tagline")) $("adm-institute-tagline").textContent = bn ? "নিয়মিত মুহাসাবা করি, উন্নতি অব্যাহত রাখি" : "Consistent Muhasaba, Continuous Growth";
 
     $("admin-brand-title").textContent = bn ? "Daily Muhasaba — অ্যাডমিন ও স্কলার প্যানেল" : "Daily Muhasaba — Admin & Scholar Panel";
+    if ($("lbl-adm-share-title")) $("lbl-adm-share-title").textContent = bn ? "শিক্ষার্থী পোর্টাল শেয়ার ও QR কোড" : "Share Student Portal & QR Code";
+    if ($("btn-adm-copy-portal")) $("btn-adm-copy-portal").textContent = bn ? "লিংক কপি" : "Copy Link";
+    if ($("btn-adm-copy-wa")) $("btn-adm-copy-wa").textContent = bn ? "WhatsApp আমন্ত্রণ কপি" : "Copy WhatsApp Invite";
+    if ($("btn-adm-toggle-qr")) $("btn-adm-toggle-qr").textContent = bn ? "QR কোড" : "QR Code";
+    if ($("adm-portal-open-link")) $("adm-portal-open-link").textContent = bn ? "খুলুন" : "Open";
+    if ($("lbl-adm-qr-caption")) $("lbl-adm-qr-caption").textContent = bn ? "স্ক্যান করেই শিক্ষার্থীরা ঢুকতে পারবেন" : "Students can scan to open Daily Muhasaba";
+    if ($("btn-adm-approve-all")) $("btn-adm-approve-all").textContent = bn ? "সবাইকে অনুমোদন দিন" : "Approve All";
     $("admin-brand-sub").textContent = bn
       ? "ব্যাচ ব্যবস্থাপনা, শিক্ষার্থী চেকলিস্ট, পিডিএফ ও কুইজ কন্ট্রোল"
       : "Batch Management, Student Checklists, PDFs & Quizzes";
@@ -1808,6 +1815,54 @@
     document.querySelectorAll("[data-atab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.atab));
     });
+    if ($("btn-adm-copy-portal")) {
+      $("btn-adm-copy-portal").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText("https://daily-muhasaba.pages.dev/");
+          showToast(bn() ? "পোর্টাল লিংক কপি হয়েছে!" : "Portal URL copied!");
+        } catch (e) {
+          showToast("https://daily-muhasaba.pages.dev/");
+        }
+      });
+    }
+    if ($("btn-adm-copy-wa")) {
+      $("btn-adm-copy-wa").addEventListener("click", async () => {
+        const msg = bn()
+          ? "আসসালামু আলাইকুম! Daily Muhasaba ওয়েব অ্যাপে যুক্ত হয়ে আপনার প্রতিদিনের সালাত ও আমল হিসাব রাখুন:\nhttps://daily-muhasaba.pages.dev/"
+          : "Assalamu Alaikum! Join Daily Muhasaba to track your daily prayers & deeds:\nhttps://daily-muhasaba.pages.dev/";
+        try {
+          await navigator.clipboard.writeText(msg);
+          showToast(bn() ? "WhatsApp আমন্ত্রণ মেসেজ কপি হয়েছে!" : "WhatsApp invite copied!");
+        } catch (e) {
+          showToast(msg);
+        }
+      });
+    }
+    if ($("btn-adm-toggle-qr") && $("adm-qr-panel")) {
+      $("btn-adm-toggle-qr").addEventListener("click", () => {
+        $("adm-qr-panel").classList.toggle("hidden");
+      });
+    }
+    if ($("btn-adm-approve-all")) {
+      $("btn-adm-approve-all").addEventListener("click", async () => {
+        const pending = state.students.filter((st) => st.approval_status === "pending" && st.role === "student");
+        if (!pending.length) return;
+        try {
+          await Promise.all(
+            pending.map((st) =>
+              api(`/api/admin/students/${st.id}/approval`, {
+                method: "POST",
+                body: { status: "approved" },
+              })
+            )
+          );
+          showToast(bn() ? `${pending.length} জন শিক্ষার্থীকে অনুমোদন দেওয়া হয়েছে!` : `Approved ${pending.length} students!`);
+          await loadAdminData();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
     document.querySelectorAll("[data-toggle-adm-pw]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const inp = $(btn.dataset.toggleAdmPw);

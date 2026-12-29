@@ -166,6 +166,29 @@
     <section id="apanel-overview" class="stack-lg">
       <div class="grid-4" id="summary-cards"></div>
 
+      <!-- Quick Share Official Daily Muhasaba Portal -->
+      <section class="card card-sm adm-share-card stack-sm" id="adm-portal-share-card">
+        <div class="adm-share-bar">
+          <div>
+            <strong id="lbl-adm-share-title">শিক্ষার্থী পোর্টাল শেয়ার ও QR কোড</strong>
+            <div class="brand-subtitle adm-share-url" id="adm-portal-url-text">https://daily-muhasaba.pages.dev/</div>
+          </div>
+          <div class="adm-share-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-adm-copy-portal">লিংক কপি</button>
+            <button type="button" class="btn btn-sm" id="btn-adm-copy-wa">WhatsApp আমন্ত্রণ কপি</button>
+            <button type="button" class="btn btn-sm btn-gold" id="btn-adm-toggle-qr">QR কোড</button>
+            <a class="btn btn-sm" href="https://daily-muhasaba.pages.dev/" target="_blank" rel="noopener" id="adm-portal-open-link">খুলুন</a>
+          </div>
+        </div>
+        <div id="adm-qr-panel" class="adm-qr-panel hidden">
+          <img id="adm-qr-img" src="https://api.qrserver.com/v1/create-qr-code/?size=160x160&amp;data=https%3A%2F%2Fdaily-muhasaba.pages.dev%2F" alt="Daily Muhasaba Portal QR Code" width="140" height="140" style="border-radius:8px; background:#fff; padding:6px; border:1px solid var(--border-hairline);" />
+          <div class="stack-sm">
+            <strong id="lbl-adm-qr-caption">স্ক্যান করেই শিক্ষার্থীরা ঢুকতে পারবেন</strong>
+            <span class="brand-subtitle">https://daily-muhasaba.pages.dev/</span>
+          </div>
+        </div>
+      </section>
+
       <div class="grid-2">
         <section class="card stack-md">
           <h2 style="margin:0; font-size:1.1rem;" id="lbl-batches-list">ব্যাচ অনুযায়ী শিক্ষার্থী সংখ্যা</h2>
@@ -348,7 +371,10 @@
       <section class="card stack-md hidden" id="pending-approvals-card" style="border-left:4px solid var(--accent-gold);">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <h2 style="margin:0; font-size:1.1rem;" id="lbl-pending-approvals">অনুমোদনের অপেক্ষমাণ নতুন শিক্ষার্থী</h2>
-          <span class="pill warn" id="pending-count-pill">0</span>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="pill warn" id="pending-count-pill">0</span>
+            <button type="button" class="btn btn-sm btn-primary" id="btn-adm-approve-all">সবাইকে অনুমোদন দিন</button>
+          </div>
         </div>
         <div class="stack-sm" id="pending-approvals-list"></div>
       </section>

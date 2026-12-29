@@ -497,6 +497,31 @@
     if ($("sw-reload-btn")) $("sw-reload-btn").textContent = bn ? "এখনই আপডেট করুন" : "Update Now";
     if ($("footer-brand-note")) $("footer-brand-note").textContent = bn ? "আস-সুন্নাহ স্কিল ডেভেলপমেন্ট ইনস্টিটিউট — Daily Muhasaba PWA" : "As-Sunnah Skill Development Institute — Daily Muhasaba PWA";
     if ($("footer-admin-link")) $("footer-admin-link").textContent = t("adminLink");
+    if ($("help-modal-btn")) $("help-modal-btn").textContent = bn ? "সহায়তা" : "Guide";
+    if ($("mini-audio-stop-lbl")) $("mini-audio-stop-lbl").textContent = t("stopAudioBtn");
+    if ($("lbl-onboard-title")) $("lbl-onboard-title").textContent = bn ? "দ্রুত শুরু করার ৩টি সহজ ধাপ" : "Quick Start in 3 Easy Steps";
+    if ($("onboard-salah-btn")) $("onboard-salah-btn").textContent = bn ? "১. আজকের সালাত লিখুন" : "1. Log Today's Salah";
+    if ($("onboard-deeds-btn")) $("onboard-deeds-btn").textContent = bn ? "২. ২৫টি আমল দেখুন" : "2. View 25 Deeds";
+    if ($("onboard-install-btn")) $("onboard-install-btn").textContent = bn ? "৩. ফোনে অ্যাপ নিন" : "3. Install App";
+    if ($("quick-help-title")) $("quick-help-title").textContent = bn ? "Daily Muhasaba ব্যবহার গাইড (১ মিনিটে)" : "Daily Muhasaba Quick Guide (1 Min)";
+    if ($("quick-help-grid")) {
+      const steps = bn
+        ? [
+            { title: "১. ৪০ দিন তাকবীর ও সুন্নাত", desc: "প্রতিদিনের দিন নম্বর বাছাই করে ৫ ওয়াক্ত সালাতের অবস্থা, ১২ রাকাত সুন্নাত ও সালাতুত দুহা সেভ করুন।" },
+            { title: "২. ৪ মাস দৈনিক আমল ও রোজা", desc: "২৫টি আমলের স্লাইড বা চারকোনা বক্স মোডে আমল, তিলাওয়াত, রোজা ও তাহাজ্জুদ হিসাব রাখুন।" },
+            { title: "৩. কুরআন, আমপারা ও কায়দা", desc: "পছন্দের ক্বারীর কণ্ঠে প্রতিটি আয়াত বা সম্পূর্ণ সূরা শুনুন এবং নিচের মিনি প্লেয়ারে নিয়ন্ত্রণ করুন।" },
+            { title: "৪. দোয়া, কুইজ, ফোরাম ও অফলাইন", desc: "কুইজ দিন, উস্তাদকে প্রশ্ন পাঠান এবং অফলাইনেও নির্বিঘ্নে সেভ করুন—নেট পেলেই অটো সিঙ্ক হবে।" },
+          ]
+        : [
+            { title: "1. 40-Day Takbir & Sunnah", desc: "Select a day 1–40 to log 5 daily prayers, 12 Sunnah Mu'akkadah rak'ahs, and Salatut Duha." },
+            { title: "2. 4-Month 25 Deeds & Fasting", desc: "Track all 25 daily deeds in Slide or Grid mode along with Qur'an pages, fasting & Tahajjud." },
+            { title: "3. Qur'an, Ampara & Qaida", desc: "Tap any Ayah or play full Surahs by your favorite Qari and control playback in the bottom mini bar." },
+            { title: "4. Duas, Quizzes, Forum & Offline", desc: "Take Ustad quizzes, ask Scholar questions, and use offline with automatic background sync." },
+          ];
+      $("quick-help-grid").innerHTML = steps
+        .map((st) => `<div class="help-step-item"><strong>${escapeHtml(st.title)}</strong><p class="brand-subtitle" style="margin:0; line-height:1.45;">${escapeHtml(st.desc)}</p></div>`)
+        .join("");
+    }
     updatePwaInstallVisibility();
 
     $("lbl-takbir-progress").textContent = t("takbirProgress");
@@ -703,6 +728,10 @@
   }
 
   function renderTakbirTab() {
+    if ($("welcome-onboarding-tip")) {
+      const dismissed = localStorage.getItem("ft_onboard_dismissed") === "1";
+      $("welcome-onboarding-tip").classList.toggle("hidden", dismissed);
+    }
     const totalTakbir = state.prayerLogs.filter((r) => r.got_first_takbir === 1).length;
     const pct = Math.min(100, Math.round((totalTakbir / 200) * 100));
     $("stat-takbir-pct").textContent = `${pct}% (${totalTakbir}/200)`;
@@ -1560,7 +1589,16 @@
     } catch (e) {}
   }
 
-  function playAudioUrlsStrict(urls, stopBtnId, sessionId, failMsgBn, failMsgEn, keepStopBtn = false) {
+  function setMiniAudioBar(active, label = "") {
+    const bar = $("mini-audio-bar");
+    if (!bar) return;
+    bar.classList.toggle("hidden", !active);
+    if (active && $("mini-audio-title")) {
+      $("mini-audio-title").textContent = label || (state.lang === "bn" ? "অডিও তিলাওয়াত চলছে..." : "Playing audio...");
+    }
+  }
+
+  function playAudioUrlsStrict(urls, stopBtnId, sessionId, failMsgBn, failMsgEn, keepStopBtn = false, audioLabel = "") {
     return new Promise((resolve) => {
       const sid = sessionId || audioSessionSeq;
       let settled = false;
@@ -1572,6 +1610,9 @@
         }
         if (!keepStopBtn && stopBtnId && $(stopBtnId) && sid === audioSessionSeq) {
           $(stopBtnId).classList.add("hidden");
+        }
+        if (!keepStopBtn && sid === audioSessionSeq) {
+          setMiniAudioBar(false);
         }
         resolve(ok);
       };
@@ -1598,6 +1639,11 @@
         const audio = new Audio(urls[idx]);
         activeQuranAudio = audio;
         if (stopBtnId && $(stopBtnId)) $(stopBtnId).classList.remove("hidden");
+        const fallbackLabel =
+          stopBtnId === "duas-stop-audio-btn"
+            ? (state.lang === "bn" ? "দোয়ার অডিও চলছে..." : "Playing Dua Audio...")
+            : (state.lang === "bn" ? "ক্বারীর তিলাওয়াত চলছে..." : "Playing Qari Recitation...");
+        setMiniAudioBar(true, audioLabel || fallbackLabel);
         audio.onended = () => {
           if (sid !== audioSessionSeq || quranPlayAllAbort) {
             finish(false);
@@ -1643,12 +1689,15 @@
       `${API_BASE}/api/dua-audio?id=${hisnId}`,
       `https://www.hisnmuslim.com/audio/ar/${hisnId}.mp3`,
     ];
+    const duaTitle = dua ? (state.lang === "bn" ? dua.title_bn : dua.title_en) : "";
     await playAudioUrlsStrict(
       urls,
       "duas-stop-audio-btn",
       sid,
       "দোয়ার অডিও লোড হয়নি; ইন্টারনেট সংযোগ পরীক্ষা করুন।",
-      "Could not load Dua audio; please check connection."
+      "Could not load Dua audio; please check connection.",
+      false,
+      duaTitle
     );
   }
 
@@ -1662,7 +1711,9 @@
       "quran-stop-audio-btn",
       sid,
       "কায়দার অডিও লোড হয়নি; ইন্টারনেট সংযোগ পরীক্ষা করুন।",
-      "Could not load Qaida audio; please check connection."
+      "Could not load Qaida audio; please check connection.",
+      false,
+      state.lang === "bn" ? "নূরানী কায়দা তিলাওয়াত চলছে..." : "Noorani Qaida Lesson..."
     );
   }
 
@@ -1726,6 +1777,7 @@
     }
     if ($("quran-stop-audio-btn")) $("quran-stop-audio-btn").classList.add("hidden");
     if ($("duas-stop-audio-btn")) $("duas-stop-audio-btn").classList.add("hidden");
+    setMiniAudioBar(false);
   }
 
   function buildMaleQariUrls(globalNumber, refStr) {
@@ -1761,13 +1813,17 @@
 
   function playAyahMp3OrTts(globalNumber, fallbackArabic, refStr, sessionId, keepStopBtn = false) {
     const urls = navigator.onLine ? buildMaleQariUrls(globalNumber, refStr) : [];
+    const ayahLbl = refStr
+      ? (state.lang === "bn" ? `কুরআন তিলাওয়াত (${refStr})` : `Qur'an Recitation (${refStr})`)
+      : "";
     return playAudioUrlsStrict(
       urls,
       "quran-stop-audio-btn",
       sessionId || audioSessionSeq,
       "ক্বারী অডিও লোড হয়নি; ইন্টারনেট সংযোগ পরীক্ষা করুন।",
       "Could not load Qari audio; please check connection.",
-      keepStopBtn
+      keepStopBtn,
+      ayahLbl
     );
   }
 
@@ -3703,6 +3759,46 @@
     document.querySelectorAll("[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
+
+    if ($("mini-audio-stop-btn")) {
+      $("mini-audio-stop-btn").addEventListener("click", stopQuranAudio);
+    }
+
+    const openQuickHelp = () => {
+      closeMobileMenu();
+      if ($("quick-help-modal")) $("quick-help-modal").classList.remove("hidden");
+    };
+    if ($("help-modal-btn")) $("help-modal-btn").addEventListener("click", openQuickHelp);
+    if ($("mobile-help-btn")) $("mobile-help-btn").addEventListener("click", openQuickHelp);
+    if ($("close-quick-help-modal")) {
+      $("close-quick-help-modal").addEventListener("click", () => $("quick-help-modal").classList.add("hidden"));
+    }
+    if ($("quick-help-modal")) {
+      $("quick-help-modal").addEventListener("click", (e) => {
+        if (e.target === $("quick-help-modal")) $("quick-help-modal").classList.add("hidden");
+      });
+    }
+
+    if ($("onboard-dismiss-btn")) {
+      $("onboard-dismiss-btn").addEventListener("click", () => {
+        localStorage.setItem("ft_onboard_dismissed", "1");
+        if ($("welcome-onboarding-tip")) $("welcome-onboarding-tip").classList.add("hidden");
+      });
+    }
+    if ($("onboard-salah-btn")) {
+      $("onboard-salah-btn").addEventListener("click", () => {
+        const el = $("waqt-sunnah-grid");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+    if ($("onboard-deeds-btn")) {
+      $("onboard-deeds-btn").addEventListener("click", () => switchTab("checklist"));
+    }
+    if ($("onboard-install-btn")) {
+      $("onboard-install-btn").addEventListener("click", () => {
+        if ($("install-app-btn")) $("install-app-btn").click();
+      });
+    }
 
     document.querySelectorAll("[data-more-view]").forEach((btn) => {
       btn.addEventListener("click", () => {

@@ -8,6 +8,7 @@
 		"dev": "cf dev",
 		"prebuild": "node scripts/sync-assets.mjs",
 		"build": "cf build",
+		"build:pages": "node scripts/sync-assets.mjs && cf build && node scripts/build-pages.mjs",
 		"predeploy": "node scripts/sync-assets.mjs",
 		"deploy": "cf deploy",
 		"check": "cf workers types && vp check",

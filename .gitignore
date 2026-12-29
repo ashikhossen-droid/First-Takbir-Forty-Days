@@ -10,3 +10,4 @@ backend/data/pdfs/*
 .DS_Store
 *.log
 .wrangler/
+cf-app/.pages-dist/
