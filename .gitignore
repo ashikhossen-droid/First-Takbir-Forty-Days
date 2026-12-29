@@ -9,3 +9,4 @@ backend/data/pdfs/*
 !backend/data/pdfs/.gitkeep
 .DS_Store
 *.log
+.wrangler/
