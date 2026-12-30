@@ -1711,6 +1711,63 @@ textarea {
   }
 }
 
+.kitab-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.kitab-cat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.kitab-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kitab-card {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  transition: border-color 150ms var(--ease-ui), transform 150ms var(--ease-ui), box-shadow 150ms var(--ease-ui);
+}
+
+.kitab-card:hover {
+  border-color: var(--accent-primary);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 107, 78, 0.08);
+}
+
+.kitab-card.featured {
+  border-color: color-mix(in srgb, var(--accent-gold) 45%, var(--border-hairline));
+  background: linear-gradient(155deg, var(--bg-surface), color-mix(in srgb, var(--accent-gold-soft) 50%, var(--bg-surface)));
+}
+
+@media (max-width: 960px) {
+  .kitab-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .kitab-grid {
+    grid-template-columns: 1fr;
+  }
+  #kitab-reader-frame {
+    height: 460px !important;
+  }
+}
+
 @media (max-width: 768px) {
   .container {
     padding: 14px 12px calc(92px + env(safe-area-inset-bottom));

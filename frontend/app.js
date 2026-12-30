@@ -427,7 +427,11 @@
     if ($("refresh-library-btn")) $("refresh-library-btn").textContent = t("syncLibraryBtn");
     if ($("more-view-all-btn")) $("more-view-all-btn").textContent = bn ? "সব দেখুন" : "View All";
     if ($("more-view-study-btn")) $("more-view-study-btn").textContent = bn ? "দোয়া, পিডিএফ ও কুইজ" : "Duas, PDFs & Quizzes";
+    if ($("more-view-kitab-btn")) $("more-view-kitab-btn").textContent = bn ? "কিতাব (ইসলামিক বই)" : "Kitab Library";
     if ($("more-view-forum-btn")) $("more-view-forum-btn").textContent = bn ? "ফোরাম, র‍্যাংক ও সেটিংস" : "Forum, Rank & Settings";
+    if ($("lbl-kitab-title")) $("lbl-kitab-title").textContent = bn ? "কিতাব লাইব্রেরি (অ্যাপের ভেতরেই সরাসরি পড়ুন)" : "Islamic Kitab Library (Built-In Reader)";
+    if ($("lbl-kitab-sub")) $("lbl-kitab-sub").textContent = bn ? "ঘুমের আগের দোয়া ও যিকির, শায়খ মতিউর রহমান মাদানীর দারস, আর-রাহীকুল মাখতূম, আত-তিব্বুন নববী ও জনপ্রিয় বাংলা কিতাব" : "Sleep Duas, Shaykh Matiur Rahman Madani Dars, Ar-Raheequl Makhtum, At-Tibbun Nabawi & Classics";
+    if ($("kitab-search-input")) $("kitab-search-input").placeholder = bn ? "বই বা লেখকের নাম খুঁজুন (যেমন: রাহীকুল, তিব্বুন, হিসনুল, মাদানী)..." : "Search books or authors...";
     if ($("lbl-quizzes-section")) $("lbl-quizzes-section").textContent = t("quizzesSectionTitle");
     if ($("lbl-class-att-title")) $("lbl-class-att-title").textContent = t("classAttTitle");
     if ($("btn-att-checkin")) $("btn-att-checkin").textContent = t("attCheckInBtn");
@@ -2395,8 +2399,187 @@
     setQuranMode(state.quranMode || "surah");
   }
 
+  let kitabSelectedCat = "all";
+
+  function openKitabReader(book) {
+    const readerCard = $("kitab-reader-card");
+    const chapBox = $("kitab-reader-chapters");
+    const frame = $("kitab-reader-frame");
+    const pdfBtn = $("kitab-reader-pdf-btn");
+    const tabBtn = $("kitab-reader-newtab-btn");
+    if (!readerCard || !book) return;
+    const bn = state.lang === "bn";
+
+    if ($("kitab-reader-title")) $("kitab-reader-title").textContent = bn ? book.title_bn : (book.title_en || book.title_bn);
+    if ($("kitab-reader-author")) $("kitab-reader-author").textContent = bn ? (book.author_bn || book.source_bn || "") : (book.author_en || book.source_en || "");
+    if ($("kitab-reader-close-btn")) $("kitab-reader-close-btn").textContent = bn ? "✕ রিডার বন্ধ করুন" : "✕ Close Reader";
+
+    if (pdfBtn) {
+      const dlUrl = book.pdfUrl || book.altPdfUrl || "";
+      pdfBtn.classList.toggle("hidden", !dlUrl);
+      if (dlUrl) {
+        pdfBtn.href = dlUrl;
+        pdfBtn.textContent = bn ? "PDF ডাউনলোড" : "Download PDF";
+      }
+    }
+    if (tabBtn) {
+      const openUrl = book.readerUrl || book.pdfUrl || "";
+      tabBtn.classList.toggle("hidden", !openUrl);
+      if (openUrl) {
+        tabBtn.href = openUrl;
+        tabBtn.textContent = bn ? "নতুন ট্যাবে খুলুন" : "Open in Tab";
+      }
+    }
+
+    chapBox.classList.add("hidden");
+    chapBox.innerHTML = "";
+    frame.classList.add("hidden");
+    frame.src = "about:blank";
+
+    if (book.mode === "chapters" && Array.isArray(window.SLEEP_DUAS_CHAPTERS)) {
+      chapBox.classList.remove("hidden");
+      chapBox.innerHTML = window.SLEEP_DUAS_CHAPTERS.map(
+        (ch) => `
+        <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+          <strong>${escapeHtml(bn ? ch.title_bn : ch.title_en)}</strong>
+          <p class="arabic-text" style="margin:0;">${escapeHtml(ch.ar)}</p>
+          <p style="margin:0; font-size:0.9rem; color:var(--accent-primary); font-weight:500;">${escapeHtml(ch.tr)}</p>
+          <p style="margin:0; font-size:0.9rem;">${escapeHtml(bn ? ch.bn : ch.en)}</p>
+        </article>`
+      ).join("");
+    } else if (book.mode === "madani" && window.MADANI_DARAS_CONTENT) {
+      const md = window.MADANI_DARAS_CONTENT;
+      chapBox.classList.remove("hidden");
+      chapBox.innerHTML = `
+        <div class="card card-sm" style="background:var(--accent-gold-soft); border-color:var(--accent-gold);">
+          <small style="color:var(--text-primary); line-height:1.5;">${escapeHtml(bn ? md.note_bn : md.note_en)}</small>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          ${(md.audios || [])
+            .map((a) =>
+              a.url
+                ? `<button type="button" class="btn btn-sm btn-primary kitab-madani-audio-btn" data-url="${escapeHtml(a.url)}" data-title="${escapeHtml(bn ? a.title_bn : a.title_en)}">▶ ${escapeHtml(bn ? a.title_bn : a.title_en)}</button>`
+                : `<a class="btn btn-sm" href="${escapeHtml(a.pageUrl || "#")}" target="_blank" rel="noopener">${escapeHtml(bn ? a.title_bn : a.title_en)}</a>`
+            )
+            .join("")}
+        </div>
+        ${(md.chapters || [])
+          .map(
+            (ch) => `
+          <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
+            <strong>${escapeHtml(bn ? ch.title_bn : ch.title_en)}</strong>
+            <ul class="stack-sm" style="margin:0 0 0 18px; padding:0;">
+              ${(ch.points || []).map((pt) => `<li style="color:var(--text-secondary);">${escapeHtml(pt)}</li>`).join("")}
+            </ul>
+          </article>`
+          )
+          .join("")}
+      `;
+      chapBox.querySelectorAll(".kitab-madani-audio-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          stopQuranAudio();
+          quranPlayAllAbort = false;
+          const sid = audioSessionSeq;
+          playAudioUrlsStrict(
+            [b.dataset.url],
+            "duas-stop-audio-btn",
+            sid,
+            "দারস অডিও লোড হয়নি; ইন্টারনেট পরীক্ষা করুন।",
+            "Could not load lecture audio.",
+            false,
+            b.dataset.title || ""
+          );
+        });
+      });
+    } else if (book.isAdminResource && book.adminResId) {
+      viewProtectedPdf(book.adminResId);
+      return;
+    } else if (book.readerUrl) {
+      frame.classList.remove("hidden");
+      frame.src = book.readerUrl;
+    }
+
+    readerCard.classList.remove("hidden");
+    readerCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function renderKitabLibrary() {
+    const grid = $("kitab-cards-grid");
+    if (!grid) return;
+    const bn = state.lang === "bn";
+    const query = ($("kitab-search-input")?.value || "").trim().toLowerCase();
+
+    const adminKitabs = (state.resources || [])
+      .filter((r) => r.resource_type === "kitab")
+      .map((r) => ({
+        id: `adm-k-${r.id}`,
+        adminResId: r.id,
+        isAdminResource: true,
+        category: "aqeedah",
+        mode: r.file_name ? "admin_pdf" : "text",
+        featured: true,
+        title_bn: r.title_bn,
+        title_en: r.title_en || r.title_bn,
+        author_bn: r.content_text || (bn ? "উস্তাদ / অ্যাডমিন কর্তৃক যুক্ত কিতাব" : "Added by Ustad / Admin"),
+        author_en: r.content_text || "Added by Ustad / Admin",
+        source_bn: r.file_name || (bn ? "অ্যাডমিন কিতাব" : "Admin Kitab"),
+        source_en: r.file_name || "Admin Kitab",
+      }));
+
+    const allBooks = [...adminKitabs, ...(Array.isArray(window.KITAB_LIBRARY) ? window.KITAB_LIBRARY : [])];
+    const filtered = allBooks.filter((b) => {
+      if (kitabSelectedCat !== "all" && b.category !== kitabSelectedCat) return false;
+      if (!query) return true;
+      const hay = `${b.title_bn || ""} ${b.title_en || ""} ${b.author_bn || ""} ${b.author_en || ""} ${b.source_bn || ""}`.toLowerCase();
+      return hay.includes(query);
+    });
+
+    const catLabels = {
+      dua: bn ? "দোয়া ও যিকির" : "Dua & Dhikr",
+      sirah: bn ? "সীরাত" : "Seerah",
+      tib: bn ? "তিব্বে নববী" : "Tibbe Nabawi",
+      aqeedah: bn ? "আক্বীদাহ ও দারস" : "Aqeedah & Dars",
+      fiqh: bn ? "তাফসীর/হাদীস/ফিকহ" : "Tafsir/Hadith",
+    };
+
+    if ($("kitab-count-pill")) {
+      $("kitab-count-pill").textContent = bn ? `${filtered.length}টি কিতাব` : `${filtered.length} Books`;
+    }
+
+    grid.innerHTML = filtered.length
+      ? filtered
+          .map(
+            (b) => `
+          <article class="kitab-card ${b.featured ? "featured" : ""}">
+            <div class="stack-sm">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="pill ${b.featured ? "gold" : "success"}">${escapeHtml(catLabels[b.category] || (bn ? "কিতাব" : "Book"))}</span>
+                <span class="brand-subtitle" style="font-size:0.74rem;">${b.mode === "chapters" ? (bn ? "অফলাইন পাঠ্য" : "Offline Text") : b.mode === "madani" ? (bn ? "দারস ও অডিও" : "Text + Audio") : "PDF"}</span>
+              </div>
+              <strong style="font-size:0.98rem; line-height:1.35;">${escapeHtml(bn ? b.title_bn : (b.title_en || b.title_bn))}</strong>
+              <div class="brand-subtitle" style="font-size:0.82rem;">${escapeHtml(bn ? (b.author_bn || "") : (b.author_en || b.author_bn || ""))}</div>
+              <small style="color:var(--text-muted); font-size:0.76rem;">${escapeHtml(bn ? (b.source_bn || "") : (b.source_en || b.source_bn || ""))}</small>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+              <button type="button" class="btn btn-sm btn-primary open-kitab-btn" data-kid="${escapeHtml(b.id)}">${bn ? "এখনই পড়ুন" : "Read Now"}</button>
+              ${b.pdfUrl ? `<a class="btn btn-sm" href="${escapeHtml(b.pdfUrl)}" target="_blank" rel="noopener">PDF</a>` : ""}
+            </div>
+          </article>`
+          )
+          .join("")
+      : `<p class="brand-subtitle" style="margin:0;">${bn ? "কোনো কিতাব পাওয়া যায়নি।" : "No matching books found."}</p>`;
+
+    grid.querySelectorAll(".open-kitab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const book = allBooks.find((x) => x.id === btn.dataset.kid);
+        if (book) openKitabReader(book);
+      });
+    });
+  }
+
   function renderLibraryTab(skipNetwork = false) {
     renderHistoryAndZakat(skipNetwork);
+    renderKitabLibrary();
 
     // Duas
     $("duas-list").innerHTML = state.duas
@@ -3808,10 +3991,32 @@
           b.classList.toggle("active", active);
           b.classList.toggle("btn-primary", active);
         });
-        if ($("lib-study-section")) $("lib-study-section").classList.toggle("hidden", view === "forum");
-        if ($("lib-forum-section")) $("lib-forum-section").classList.toggle("hidden", view === "study");
+        if ($("lib-study-section")) $("lib-study-section").classList.toggle("hidden", view !== "all" && view !== "study");
+        if ($("lib-kitab-section")) $("lib-kitab-section").classList.toggle("hidden", view !== "all" && view !== "kitab");
+        if ($("lib-forum-section")) $("lib-forum-section").classList.toggle("hidden", view !== "all" && view !== "forum");
       });
     });
+
+    document.querySelectorAll("[data-kcat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        kitabSelectedCat = btn.dataset.kcat || "all";
+        document.querySelectorAll("[data-kcat]").forEach((b) => {
+          const act = b.dataset.kcat === kitabSelectedCat;
+          b.classList.toggle("active", act);
+          b.classList.toggle("btn-primary", act);
+        });
+        renderKitabLibrary();
+      });
+    });
+    if ($("kitab-search-input")) {
+      $("kitab-search-input").addEventListener("input", renderKitabLibrary);
+    }
+    if ($("kitab-reader-close-btn")) {
+      $("kitab-reader-close-btn").addEventListener("click", () => {
+        if ($("kitab-reader-card")) $("kitab-reader-card").classList.add("hidden");
+        if ($("kitab-reader-frame")) $("kitab-reader-frame").src = "about:blank";
+      });
+    }
 
     if ($("div-subtab-general")) {
       $("div-subtab-general").addEventListener("click", () => {

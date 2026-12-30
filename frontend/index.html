@@ -656,6 +656,7 @@
         <div class="more-subnav-pills" role="tablist" aria-label="Section Filter">
           <button type="button" class="btn btn-sm btn-primary more-filter-btn active" data-more-view="all" id="more-view-all-btn">সব দেখুন</button>
           <button type="button" class="btn btn-sm more-filter-btn" data-more-view="study" id="more-view-study-btn">দোয়া, পিডিএফ ও কুইজ</button>
+          <button type="button" class="btn btn-sm more-filter-btn" data-more-view="kitab" id="more-view-kitab-btn">কিতাব (ইসলামিক বই)</button>
           <button type="button" class="btn btn-sm more-filter-btn" data-more-view="forum" id="more-view-forum-btn">ফোরাম, র‍্যাংক ও সেটিংস</button>
         </div>
         <button type="button" class="btn btn-sm" id="refresh-library-btn">নতুন নোটিশ ও কুইজ সিঙ্ক করুন</button>
@@ -739,6 +740,51 @@
 
         <section class="card stack-md section-accent-pdf hidden" id="legacy-resources-placeholder">
           <div class="stack-md" id="resources-list"></div>
+        </section>
+      </div>
+
+      <!-- KITAB SLIDE: Built-in Islamic Books Library & In-App Reader -->
+      <div id="lib-kitab-section" class="stack-lg">
+        <section class="card stack-md section-accent-dua" id="kitab-library-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <h2 class="section-badge-title" style="margin:0; background:var(--accent-primary-soft); color:var(--accent-primary);" id="lbl-kitab-title">কিতাব লাইব্রেরি (অ্যাপের ভেতরেই সরাসরি পড়ুন)</h2>
+              <p class="brand-subtitle" style="margin:4px 0 0;" id="lbl-kitab-sub">ঘুমের আগের দোয়া ও যিকির, শায়খ মতিউর রহমান মাদানীর দারস, আর-রাহীকুল মাখতূম, আত-তিব্বুন নববী ও জনপ্রিয় বাংলা কিতাব</p>
+            </div>
+            <span class="pill gold" id="kitab-count-pill">19 কিতাব</span>
+          </div>
+
+          <div class="kitab-toolbar">
+            <input type="search" class="input" id="kitab-search-input" placeholder="বই বা লেখকের নাম খুঁজুন (যেমন: রাহীকুল, তিব্বুন, হিসনুল, মাদানী)..." style="flex:1 1 220px; min-width:min(220px, 100%);" />
+            <div class="kitab-cat-chips" id="kitab-cat-chips" role="tablist" aria-label="Kitab Categories">
+              <button type="button" class="btn btn-sm btn-primary active" data-kcat="all">সব কিতাব</button>
+              <button type="button" class="btn btn-sm" data-kcat="dua">দোয়া ও যিকির</button>
+              <button type="button" class="btn btn-sm" data-kcat="sirah">সীরাত ও ইতিহাস</button>
+              <button type="button" class="btn btn-sm" data-kcat="tib">তিব্বে নববী</button>
+              <button type="button" class="btn btn-sm" data-kcat="aqeedah">আক্বীদাহ ও দারস</button>
+              <button type="button" class="btn btn-sm" data-kcat="fiqh">তাফসীর, হাদীস ও ফিকহ</button>
+            </div>
+          </div>
+
+          <!-- Inline Reader Container (opens when user taps any book) -->
+          <div id="kitab-reader-card" class="card card-sm stack-md hidden" style="border:2px solid var(--accent-primary);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+              <div style="min-width:0;">
+                <strong id="kitab-reader-title" style="font-size:1.05rem;">কিতাব</strong>
+                <div class="brand-subtitle" id="kitab-reader-author"></div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+                <a class="btn btn-sm btn-gold hidden" id="kitab-reader-pdf-btn" href="#" target="_blank" rel="noopener">PDF ডাউনলোড</a>
+                <a class="btn btn-sm hidden" id="kitab-reader-newtab-btn" href="#" target="_blank" rel="noopener">নতুন ট্যাবে খুলুন</a>
+                <button type="button" class="btn btn-sm" id="kitab-reader-close-btn">✕ রিডার বন্ধ করুন</button>
+              </div>
+            </div>
+            <div id="kitab-reader-chapters" class="stack-sm hidden"></div>
+            <iframe id="kitab-reader-frame" class="hidden" title="In-App Kitab Reader" style="width:100%; height:620px; border:1px solid var(--border-hairline); border-radius:10px; background:#fff;" allow="fullscreen"></iframe>
+          </div>
+
+          <!-- Books Grid -->
+          <div class="kitab-grid" id="kitab-cards-grid"></div>
         </section>
       </div>
 
@@ -906,6 +952,7 @@
   <script src="i18n.js"></script>
   <script src="quran114.js"></script>
   <script src="syllabus-data.js"></script>
+  <script src="kitab-data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
