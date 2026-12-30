@@ -2415,11 +2415,17 @@
     if ($("kitab-reader-close-btn")) $("kitab-reader-close-btn").textContent = bn ? "✕ রিডার বন্ধ করুন" : "✕ Close Reader";
 
     if (pdfBtn) {
-      const dlUrl = book.pdfUrl || book.altPdfUrl || book.officialPageUrl || "";
+      const dlUrl = book.apiPdfKey
+        ? `${API_BASE}/api/public-kitab-pdf/${book.apiPdfKey}?dl=1`
+        : (book.pdfUrl || book.altPdfUrl || book.officialPageUrl || "");
       pdfBtn.classList.toggle("hidden", !dlUrl);
       if (dlUrl) {
         pdfBtn.href = dlUrl;
-        pdfBtn.textContent = book.officialPageUrl && !book.pdfUrl ? (bn ? "অফিশিয়াল পাতা (ahmadullah.info)" : "Official Book Page") : (bn ? "PDF ডাউনলোড" : "Download PDF");
+        if (book.apiPdfKey) pdfBtn.setAttribute("download", `${book.apiPdfKey}.pdf`);
+        else pdfBtn.removeAttribute("download");
+        pdfBtn.textContent = book.officialPageUrl && !book.pdfUrl && !book.apiPdfKey
+          ? (bn ? "অফিশিয়াল পাতা (ahmadullah.info)" : "Official Book Page")
+          : (bn ? "PDF ডাউনলোড" : "Download PDF");
       }
     }
     if (tabBtn) {
@@ -2567,7 +2573,9 @@
             </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
               <button type="button" class="btn btn-sm btn-primary open-kitab-btn" data-kid="${escapeHtml(b.id)}">${bn ? "এখনই পড়ুন" : "Read Now"}</button>
-              ${b.pdfUrl ? `<a class="btn btn-sm" href="${escapeHtml(b.pdfUrl)}" target="_blank" rel="noopener">PDF</a>` : ""}
+              ${b.apiPdfKey
+                ? `<a class="btn btn-sm" href="${escapeHtml(`${API_BASE}/api/public-kitab-pdf/${b.apiPdfKey}?dl=1`)}" download="${escapeHtml(`${b.apiPdfKey}.pdf`)}">${bn ? "PDF ডাউনলোড" : "PDF"}</a>`
+                : (b.pdfUrl ? `<a class="btn btn-sm" href="${escapeHtml(b.pdfUrl)}" target="_blank" rel="noopener">PDF</a>` : "")}
             </div>
           </article>`
           )

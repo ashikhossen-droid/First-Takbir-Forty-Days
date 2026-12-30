@@ -103,6 +103,16 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		const badPdfRes = await SELF.fetch("https://example.com/api/public-kitab-pdf/nonexistent-key");
 		expect(badPdfRes.status).toBe(404);
 
+		const ahmadullahPdfRes = await SELF.fetch("https://example.com/api/public-kitab-pdf/ahmadullah-iman");
+		expect(ahmadullahPdfRes.status).toBe(200);
+		expect(ahmadullahPdfRes.headers.get("content-type")).toContain("application/pdf");
+		const pdfBytes = new Uint8Array(await ahmadullahPdfRes.arrayBuffer());
+		expect(String.fromCharCode(...pdfBytes.slice(0, 5))).toBe("%PDF-");
+
+		const ahmadullahDlRes = await SELF.fetch("https://example.com/api/public-kitab-pdf/ahmadullah-40-sunnah?dl=1");
+		expect(ahmadullahDlRes.status).toBe(200);
+		expect(ahmadullahDlRes.headers.get("content-disposition")).toContain("attachment");
+
 		const swRes = await SELF.fetch("https://example.com/sw.js");
 		expect(swRes.status).toBe(200);
 
