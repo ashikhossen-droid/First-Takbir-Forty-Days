@@ -744,6 +744,40 @@ async function handleApi(request: Request, url: URL, env: Env): Promise<Response
 				return jsonResponse(200, { batches: rows.results ?? [] });
 			}
 
+			if (path.startsWith("/api/public-kitab-pdf/")) {
+				const pdfKey = path.slice("/api/public-kitab-pdf/".length).trim();
+				const PUBLIC_KITAB_PDFS: Record<string, string> = {
+					"ahmadullah-ruqyah": "https://ahmadullah.info/storage/books/01K9P3J7JQ4QHRSMYBWJ629T12.pdf",
+					"ahmadullah-hajj": "https://ahmadullah.info/storage/books/01K8G6H01M7YX3DPF13AWMBR29.pdf",
+					"ahmadullah-ramadan-27": "https://ahmadullah.info/storage/books/01K8G6ND7H28D5MSC54971QWF4.pdf",
+					"ahmadullah-zilhajj": "https://ahmadullah.info/storage/books/01KRBP5D6TSE69JC33KVGKV25M.pdf",
+					"ahmadullah-5waqt-dua": "https://archive.org/download/20210731_20210731_1513/%E0%A6%AA%E0%A6%BE%E0%A6%81%E0%A6%9A%20%E0%A6%93%E0%A6%AF%E0%A6%BC%E0%A6%BE%E0%A6%95%E0%A7%8D%E0%A6%A4%20%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%A4%20%E0%A6%AA%E0%A6%B0%E0%A6%B0%E0%A7%8D%E0%A6%AC%E0%A6%A4%E0%A7%80%20%E0%A6%AE%E0%A6%BE%E0%A6%B8%E0%A6%A8%E0%A7%82%E0%A6%A8%20%E0%A6%A6%E0%A7%81%E2%80%99%E0%A6%86%20%E0%A6%93%20%E0%A6%AF%E0%A6%BF%E0%A6%95%E0%A6%B0%20-%20%E0%A6%B6%E0%A6%BE%E0%A6%AF%E0%A6%BC%E0%A6%96%20%E0%A6%86%E0%A6%B9%E0%A6%AE%E0%A6%BE%E0%A6%A6%E0%A7%81%E0%A6%B2%E0%A7%8D%E0%A6%B2%E0%A6%BE%E0%A6%B9.pdf",
+					"ahmadullah-tarabeeh": "https://archive.org/download/20250218_20250218_0931/%E0%A6%A4%E0%A6%BE%E0%A6%B0%E0%A6%BE%E0%A6%AC%E0%A7%80%E0%A6%B9%E0%A6%B0%20%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%A4%E0%A7%87%20%E0%A6%95%E0%A7%81%E0%A6%B0%E0%A6%86%E0%A6%A8%E0%A7%87%E0%A6%B0%20%E0%A6%AC%E0%A6%BE%E0%A6%B0%E0%A7%8D%E0%A6%A4%E0%A6%BE%20%5Bboimate.com%5D.pdf",
+					"ahmadullah-ramadan-planner": "https://archive.org/download/ramadan-planner_pdf/Ramadan%20Planner.pdf",
+				};
+				const targetPdf = PUBLIC_KITAB_PDFS[pdfKey];
+				if (!targetPdf) {
+					return jsonResponse(404, { error: "Kitab PDF not found" });
+				}
+				try {
+					const upstream = await fetch(targetPdf, { redirect: "follow" });
+					if (!upstream.ok || !upstream.body) {
+						return jsonResponse(502, { error: "Could not load Kitab PDF" });
+					}
+					return new Response(upstream.body, {
+						status: 200,
+						headers: {
+							...CORS_HEADERS,
+							"Content-Type": "application/pdf",
+							"Content-Disposition": `inline; filename="${pdfKey}.pdf"`,
+							"Cache-Control": "public, max-age=86400",
+						},
+					});
+				} catch {
+					return jsonResponse(502, { error: "Upstream Kitab PDF unavailable" });
+				}
+			}
+
 			if (path === "/api/attendance/today") {
 				const auth = await requireUser(request, url, db);
 				if ("error" in auth) return auth.error;

@@ -96,6 +96,13 @@ describe("First Takbir 40 Days Cloudflare Worker + D1", () => {
 		expect(q114Res.status).toBe(200);
 		expect(await q114Res.text()).toContain("QURAN_114_SURAHS");
 
+		const kitabRes = await SELF.fetch("https://example.com/kitab-data.js");
+		expect(kitabRes.status).toBe(200);
+		expect(await kitabRes.text()).toContain("KITAB_LIBRARY");
+
+		const badPdfRes = await SELF.fetch("https://example.com/api/public-kitab-pdf/nonexistent-key");
+		expect(badPdfRes.status).toBe(404);
+
 		const swRes = await SELF.fetch("https://example.com/sw.js");
 		expect(swRes.status).toBe(200);
 

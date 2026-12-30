@@ -2415,15 +2415,16 @@
     if ($("kitab-reader-close-btn")) $("kitab-reader-close-btn").textContent = bn ? "✕ রিডার বন্ধ করুন" : "✕ Close Reader";
 
     if (pdfBtn) {
-      const dlUrl = book.pdfUrl || book.altPdfUrl || "";
+      const dlUrl = book.pdfUrl || book.altPdfUrl || book.officialPageUrl || "";
       pdfBtn.classList.toggle("hidden", !dlUrl);
       if (dlUrl) {
         pdfBtn.href = dlUrl;
-        pdfBtn.textContent = bn ? "PDF ডাউনলোড" : "Download PDF";
+        pdfBtn.textContent = book.officialPageUrl && !book.pdfUrl ? (bn ? "অফিশিয়াল পাতা (ahmadullah.info)" : "Official Book Page") : (bn ? "PDF ডাউনলোড" : "Download PDF");
       }
     }
     if (tabBtn) {
-      const openUrl = book.readerUrl || book.pdfUrl || "";
+      const streamUrl = book.apiPdfKey ? `${API_BASE}/api/public-kitab-pdf/${book.apiPdfKey}` : "";
+      const openUrl = book.readerUrl || streamUrl || book.pdfUrl || "";
       tabBtn.classList.toggle("hidden", !openUrl);
       if (openUrl) {
         tabBtn.href = openUrl;
@@ -2438,7 +2439,10 @@
 
     if (book.mode === "chapters" && Array.isArray(window.SLEEP_DUAS_CHAPTERS)) {
       chapBox.classList.remove("hidden");
-      chapBox.innerHTML = window.SLEEP_DUAS_CHAPTERS.map(
+      const infoBanner = book.infoNoteBn
+        ? `<div class="card card-sm" style="background:var(--accent-gold-soft); border-color:var(--accent-gold);"><small style="color:var(--text-primary); line-height:1.55;">${escapeHtml(book.infoNoteBn)}</small></div>`
+        : "";
+      chapBox.innerHTML = infoBanner + window.SLEEP_DUAS_CHAPTERS.map(
         (ch) => `
         <article class="card card-sm stack-sm" style="background:var(--bg-subtle);">
           <strong>${escapeHtml(bn ? ch.title_bn : ch.title_en)}</strong>
@@ -2494,9 +2498,9 @@
     } else if (book.isAdminResource && book.adminResId) {
       viewProtectedPdf(book.adminResId);
       return;
-    } else if (book.readerUrl) {
+    } else if (book.apiPdfKey || book.readerUrl) {
       frame.classList.remove("hidden");
-      frame.src = book.readerUrl;
+      frame.src = book.apiPdfKey ? `${API_BASE}/api/public-kitab-pdf/${book.apiPdfKey}` : book.readerUrl;
     }
 
     readerCard.classList.remove("hidden");
@@ -2535,6 +2539,7 @@
     });
 
     const catLabels = {
+      ahmadullah: bn ? "শায়খ আহমাদুল্লাহ" : "Shaykh Ahmadullah",
       dua: bn ? "দোয়া ও যিকির" : "Dua & Dhikr",
       sirah: bn ? "সীরাত" : "Seerah",
       tib: bn ? "তিব্বে নববী" : "Tibbe Nabawi",
